@@ -22,4 +22,22 @@ describe('haravan-cli smoke', () => {
     expect(ExitCode.INTERNAL).toBe(5);
     expect(ExitCode.SIGINT).toBe(130);
   });
+
+  it('registers auth subcommand with login/status/logout', () => {
+    const program = buildProgram();
+    const auth = program.commands.find((c) => c.name() === 'auth');
+    expect(auth).toBeDefined();
+    const subs = auth?.commands.map((c) => c.name()) ?? [];
+    expect(subs).toContain('login');
+    expect(subs).toContain('status');
+    expect(subs).toContain('logout');
+  });
+
+  it('registers shop subcommand with get', () => {
+    const program = buildProgram();
+    const shop = program.commands.find((c) => c.name() === 'shop');
+    expect(shop).toBeDefined();
+    const subs = shop?.commands.map((c) => c.name()) ?? [];
+    expect(subs).toContain('get');
+  });
 });

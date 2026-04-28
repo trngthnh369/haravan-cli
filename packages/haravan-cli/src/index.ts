@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import { ExitCode } from './lib/exit-codes.js';
+import { buildAuthCommand } from './commands/auth/index.js';
+import { buildShopCommand } from './commands/shop/index.js';
 
 const VERSION = '0.1.0';
 
@@ -14,6 +16,9 @@ export function buildProgram(): Command {
     .helpOption('-h, --help', 'display help for command')
     .showHelpAfterError(false)
     .exitOverride();
+
+  program.addCommand(buildAuthCommand());
+  program.addCommand(buildShopCommand());
 
   return program;
 }
@@ -30,7 +35,7 @@ async function main(argv: string[]): Promise<number> {
     if (e.code === 'commander.version' || e.code === 'commander.helpDisplayed' || e.code === 'commander.help') {
       return ExitCode.OK;
     }
-    if (e.code === 'commander.unknownCommand' || e.code === 'commander.missingArgument' || e.code === 'commander.invalidArgument') {
+    if (e.code === 'commander.unknownCommand' || e.code === 'commander.missingArgument' || e.code === 'commander.invalidArgument' || e.code === 'commander.missingMandatoryOptionValue') {
       process.stderr.write(JSON.stringify({ event: 'error', level: 'error', code: 'E_CLI_INPUT', message: e.message ?? 'invalid input' }) + '\n');
       return ExitCode.INPUT_ERROR;
     }
