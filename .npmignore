@@ -1,0 +1,15 @@
+src/
+test/
+tsconfig.json
+tsconfig.base.json
+vitest.config.ts
+*.tsbuildinfo
+coverage/
+.nyc_output/
+*.log
+.env
+.env.local
+.github/
+docs/
+plans/
+*.md.bak

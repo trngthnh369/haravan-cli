@@ -1,0 +1,65 @@
+{
+  "name": "@trngthnh369/haravan-api-client",
+  "version": "0.1.0",
+  "description": "TypeScript client for Haravan REST API — used by @trngthnh369/haravan-cli and standalone integrations.",
+  "keywords": [
+    "haravan",
+    "ecommerce",
+    "api",
+    "client",
+    "typescript"
+  ],
+  "author": "Trường Thịnh <it01@emallvietnam.vn> (https://github.com/trngthnh369)",
+  "license": "MIT",
+  "homepage": "https://github.com/trngthnh369/haravan-cli/tree/main/packages/haravan-api-client#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trngthnh369/haravan-cli.git",
+    "directory": "packages/haravan-api-client"
+  },
+  "bugs": {
+    "url": "https://github.com/trngthnh369/haravan-cli/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "tsc --noEmit",
+    "prepack": "npm run build",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "axios": "^1.7.9",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "@vitest/coverage-v8": "^2.1.9",
+    "axios-mock-adapter": "^2.1.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.nyc_output/
+*.log
+*.tsbuildinfo
+.env
+.env.local
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+.vitest-cache/
+.cache/
