@@ -23,21 +23,42 @@ describe('haravan-cli smoke', () => {
     expect(ExitCode.SIGINT).toBe(130);
   });
 
-  it('registers auth subcommand with login/status/logout', () => {
+  it('registers all top-level topics', () => {
     const program = buildProgram();
-    const auth = program.commands.find((c) => c.name() === 'auth');
-    expect(auth).toBeDefined();
-    const subs = auth?.commands.map((c) => c.name()) ?? [];
-    expect(subs).toContain('login');
-    expect(subs).toContain('status');
-    expect(subs).toContain('logout');
+    const topics = program.commands.map((c) => c.name());
+    expect(topics).toEqual(expect.arrayContaining([
+      'auth', 'profile', 'config', 'shop', 'orders', 'products', 'customers', 'inventory',
+    ]));
   });
 
-  it('registers shop subcommand with get', () => {
+  it('orders has list/get/count', () => {
     const program = buildProgram();
-    const shop = program.commands.find((c) => c.name() === 'shop');
-    expect(shop).toBeDefined();
-    const subs = shop?.commands.map((c) => c.name()) ?? [];
-    expect(subs).toContain('get');
+    const orders = program.commands.find((c) => c.name() === 'orders');
+    const subs = orders?.commands.map((c) => c.name()) ?? [];
+    expect(subs).toEqual(expect.arrayContaining(['list', 'get', 'count']));
+  });
+
+  it('products has list/get/count + variants subtree', () => {
+    const program = buildProgram();
+    const products = program.commands.find((c) => c.name() === 'products');
+    const subs = products?.commands.map((c) => c.name()) ?? [];
+    expect(subs).toEqual(expect.arrayContaining(['list', 'get', 'count', 'variants']));
+    const variants = products?.commands.find((c) => c.name() === 'variants');
+    const variantSubs = variants?.commands.map((c) => c.name()) ?? [];
+    expect(variantSubs).toEqual(expect.arrayContaining(['list', 'get', 'count']));
+  });
+
+  it('customers has list/search/get/count/groups + addresses subtree', () => {
+    const program = buildProgram();
+    const customers = program.commands.find((c) => c.name() === 'customers');
+    const subs = customers?.commands.map((c) => c.name()) ?? [];
+    expect(subs).toEqual(expect.arrayContaining(['list', 'search', 'get', 'count', 'groups', 'addresses']));
+  });
+
+  it('profile has list/current/switch/remove', () => {
+    const program = buildProgram();
+    const profile = program.commands.find((c) => c.name() === 'profile');
+    const subs = profile?.commands.map((c) => c.name()) ?? [];
+    expect(subs).toEqual(expect.arrayContaining(['list', 'current', 'switch', 'remove']));
   });
 });

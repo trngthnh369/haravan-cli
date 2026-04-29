@@ -3,6 +3,12 @@ import { Command } from 'commander';
 import { ExitCode } from './lib/exit-codes.js';
 import { buildAuthCommand } from './commands/auth/index.js';
 import { buildShopCommand } from './commands/shop/index.js';
+import { buildProfileCommand } from './commands/profile/index.js';
+import { buildConfigCommand } from './commands/config/index.js';
+import { buildOrdersCommand } from './commands/orders/index.js';
+import { buildProductsCommand } from './commands/products/index.js';
+import { buildCustomersCommand } from './commands/customers/index.js';
+import { buildInventoryCommand } from './commands/inventory/index.js';
 
 const VERSION = '0.1.0';
 
@@ -18,7 +24,13 @@ export function buildProgram(): Command {
     .exitOverride();
 
   program.addCommand(buildAuthCommand());
+  program.addCommand(buildProfileCommand());
+  program.addCommand(buildConfigCommand());
   program.addCommand(buildShopCommand());
+  program.addCommand(buildOrdersCommand());
+  program.addCommand(buildProductsCommand());
+  program.addCommand(buildCustomersCommand());
+  program.addCommand(buildInventoryCommand());
 
   return program;
 }
@@ -35,7 +47,12 @@ async function main(argv: string[]): Promise<number> {
     if (e.code === 'commander.version' || e.code === 'commander.helpDisplayed' || e.code === 'commander.help') {
       return ExitCode.OK;
     }
-    if (e.code === 'commander.unknownCommand' || e.code === 'commander.missingArgument' || e.code === 'commander.invalidArgument' || e.code === 'commander.missingMandatoryOptionValue') {
+    if (
+      e.code === 'commander.unknownCommand' ||
+      e.code === 'commander.missingArgument' ||
+      e.code === 'commander.invalidArgument' ||
+      e.code === 'commander.missingMandatoryOptionValue'
+    ) {
       process.stderr.write(JSON.stringify({ event: 'error', level: 'error', code: 'E_CLI_INPUT', message: e.message ?? 'invalid input' }) + '\n');
       return ExitCode.INPUT_ERROR;
     }

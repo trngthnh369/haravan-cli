@@ -6,5 +6,61 @@ export function packageName(): string {
 
 export { HaravanClient, HaravanError } from './client.js';
 export type { HaravanClientOptions, HaravanResponse, RateLimitInfo } from './client.js';
-export type { Shop, ShopResponse } from './types/shop.js';
-export { getShop } from './resources/shop.js';
+
+export type {
+  Shop,
+  ShopResponse,
+  Order,
+  LineItem,
+  OrderAddress,
+  OrdersListResponse,
+  OrderResponse,
+  CountResponse,
+  Product,
+  ProductVariant,
+  ProductImage,
+  ProductOption,
+  ProductsListResponse,
+  ProductResponse,
+  VariantsListResponse,
+  VariantResponse,
+  Customer,
+  CustomerAddress,
+  CustomersListResponse,
+  CustomerResponse,
+  CustomerAddressesListResponse,
+  CustomerAddressResponse,
+  CustomerGroupsResponse,
+  Location,
+  InventoryAdjustment,
+  LocationsListResponse,
+  InventoryAdjustmentsListResponse,
+} from './types/index.js';
+
+export {
+  getShop,
+  listOrders,
+  countOrders,
+  getOrder,
+  listProducts,
+  countProducts,
+  getProduct,
+  listVariants,
+  getVariant,
+  countVariants,
+  listCustomers,
+  searchCustomers,
+  countCustomers,
+  getCustomer,
+  listCustomerAddresses,
+  getCustomerAddress,
+  listCustomerGroups,
+  listLocations,
+  getLocation,
+} from './resources/index.js';
+
+export type {
+  OrdersListParams,
+  ProductsListParams,
+  CustomersListParams,
+} from './resources/index.js';

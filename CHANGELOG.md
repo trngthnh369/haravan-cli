@@ -9,6 +9,11 @@ project tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- 2026-04-29: **Phase 3** hoàn thành — read commands cho orders/products/customers/inventory:
+  - `@trngthnh369/haravan-api-client`: types (Order/LineItem/OrderAddress, Product/Variant/Image/Option, Customer/Address, Location/InventoryAdjustment); resources (listOrders/countOrders/getOrder, listProducts/countProducts/getProduct/listVariants/getVariant/countVariants, listCustomers/searchCustomers/countCustomers/getCustomer/listCustomerAddresses/getCustomerAddress/listCustomerGroups, listLocations/getLocation).
+  - `@trngthnh369/haravan-cli` lib: `runWithClient()` + `handleCommandError()` (HaravanError → exit code mapping), `withAuthFlags()` + `withListFlags()` + `flagsToListParams()` common flag helpers, `pluckFields()` dot-path field selection (CLI-side post-fetch projection).
+  - 18 read commands: profile (list/current/switch/remove), config (list/paths), orders (list/get/count), products (list/get/count + variants list/get/count), customers (list/search/get/count/groups + addresses list/get), inventory (locations/location-get).
+  - 43 tests pass (21 api-client + 22 cli).
 - 2026-04-28: **Phase 2** hoàn thành — vertical slice `auth login` + `shop get` end-to-end:
   - `@trngthnh369/haravan-api-client`: HaravanClient (axios + Bearer), HaravanError (auth/rate/server flags), parse `x-haravan-api-call-limit`, getShop resource.
   - `@trngthnh369/haravan-cli`: config layer (XDG/APPDATA paths, atomic YAML write `0o600`), keytar wrapper (graceful fallback), 4-tier auth resolver (flag→env→keyring→config), JSON output, NDJSON error envelope.
