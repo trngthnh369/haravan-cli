@@ -1,12 +1,12 @@
 import { Command } from 'commander';
 import { loadConfig, saveConfig, removeProfile } from '../../config/loader.js';
-import { deleteKeyringToken, listKeyringAccounts } from '../../auth/keyring.js';
+import { deleteAllKeyringEntriesForProfile, listKeyringAccounts } from '../../auth/keyring.js';
 import { emitErrorEnvelope } from '../../lib/error-envelope.js';
 import { ExitCode } from '../../lib/exit-codes.js';
 
 export function buildAuthLogoutCommand(): Command {
   return new Command('logout')
-    .description('Remove a profile and its keyring token')
+    .description('Remove a profile and all its keyring entries (token + refresh + app-secret)')
     .option('-p, --profile <name>', 'profile to remove (default: current)')
     .option('--all', 'remove ALL profiles + keyring entries', false)
     .action(async (opts: { profile?: string; all?: boolean }) => {
@@ -16,12 +16,10 @@ export function buildAuthLogoutCommand(): Command {
 
         if (opts.all) {
           const accounts = await listKeyringAccounts();
-          for (const acc of accounts) {
-            await deleteKeyringToken(acc);
+          const allNames = new Set<string>([...accounts, ...Object.keys(cfg.profiles ?? {})]);
+          for (const acc of allNames) {
+            await deleteAllKeyringEntriesForProfile(acc);
             removed.push(acc);
-          }
-          for (const name of Object.keys(cfg.profiles ?? {})) {
-            removed.push(name);
           }
           await saveConfig({ current_profile: undefined, profiles: {} });
         } else {
@@ -31,7 +29,7 @@ export function buildAuthLogoutCommand(): Command {
             process.exit(ExitCode.INPUT_ERROR);
             return;
           }
-          await deleteKeyringToken(target);
+          await deleteAllKeyringEntriesForProfile(target);
           const updated = removeProfile(cfg, target);
           await saveConfig(updated);
           removed.push(target);

@@ -31,6 +31,21 @@ describe('haravan-cli smoke', () => {
     ]));
   });
 
+  it('auth has login/status/logout/refresh', () => {
+    const program = buildProgram();
+    const auth = program.commands.find((c) => c.name() === 'auth');
+    const subs = auth?.commands.map((c) => c.name()) ?? [];
+    expect(subs).toEqual(expect.arrayContaining(['login', 'status', 'logout', 'refresh']));
+  });
+
+  it('auth login has both --token and --oauth flags', () => {
+    const program = buildProgram();
+    const login = program.commands.find((c) => c.name() === 'auth')?.commands.find((c) => c.name() === 'login');
+    expect(login).toBeDefined();
+    const flagNames = (login?.options ?? []).map((o) => o.long);
+    expect(flagNames).toEqual(expect.arrayContaining(['--token', '--shop', '--oauth', '--app-id', '--app-secret']));
+  });
+
   it('orders has list/get/count', () => {
     const program = buildProgram();
     const orders = program.commands.find((c) => c.name() === 'orders');

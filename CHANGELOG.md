@@ -9,6 +9,14 @@ project tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- 2026-05-05: **Phase 4** hoàn thành — OAuth 2.0 flow + auto-refresh:
+  - `oauth-flow.ts`: `performOAuthLogin()` (CSRF state, callback http server, 5min timeout) + `refreshAccessToken()` (refresh_token grant). No browser auto-open — print URL to stderr (agent-first).
+  - keyring extended: `setKeyringRefreshToken/getKeyringRefreshToken` (suffix `:refresh`), `setKeyringAppSecret/getKeyringAppSecret` (suffix `:app-secret`), `deleteAllKeyringEntriesForProfile()`. `listKeyringAccounts()` now filters out suffixed entries.
+  - `auth login --oauth --app-id --app-secret [--port] [--scope]` branch: runs OAuth flow → verifies via `getShop()` → saves access+refresh+app_secret to keyring + profile metadata `auth_method: 'oauth'` + `app_id` to config.
+  - `auth refresh [--profile]` command: manually rotate access token using stored refresh_token + app_secret.
+  - `runWithClient()` auto-refresh: on 401 from oauth profile, tries refresh once then retries — transparent to commands. Emits `I_TOKEN_AUTO_REFRESHED` warn on stderr.
+  - `auth logout` cleans all 3 keyring entries (token + refresh + app-secret) per profile.
+  - 49 tests pass (21 api-client + 28 cli, +6 oauth-flow tests).
 - 2026-04-29: **Phase 3** hoàn thành — read commands cho orders/products/customers/inventory:
   - `@trngthnh369/haravan-api-client`: types (Order/LineItem/OrderAddress, Product/Variant/Image/Option, Customer/Address, Location/InventoryAdjustment); resources (listOrders/countOrders/getOrder, listProducts/countProducts/getProduct/listVariants/getVariant/countVariants, listCustomers/searchCustomers/countCustomers/getCustomer/listCustomerAddresses/getCustomerAddress/listCustomerGroups, listLocations/getLocation).
   - `@trngthnh369/haravan-cli` lib: `runWithClient()` + `handleCommandError()` (HaravanError → exit code mapping), `withAuthFlags()` + `withListFlags()` + `flagsToListParams()` common flag helpers, `pluckFields()` dot-path field selection (CLI-side post-fetch projection).

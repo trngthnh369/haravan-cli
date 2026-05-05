@@ -1,5 +1,13 @@
 import { HaravanClient, HaravanError } from '@trngthnh369/haravan-api-client';
 import { resolveAuth, AuthResolutionError } from '../auth/resolver.js';
+import { loadConfig, getProfile } from '../config/loader.js';
+import {
+  setKeyringToken,
+  setKeyringRefreshToken,
+  getKeyringRefreshToken,
+  getKeyringAppSecret,
+} from '../auth/keyring.js';
+import { refreshAccessToken } from '../auth/oauth-flow.js';
 import { emitErrorEnvelope, emitWarn } from './error-envelope.js';
 import { ExitCode } from './exit-codes.js';
 
@@ -9,6 +17,10 @@ export interface CommonAuthOptions {
   profile?: string;
 }
 
+/**
+ * Resolve auth + spawn HaravanClient + run fn.
+ * On 401 from oauth-method profile, attempt one auto-refresh + retry.
+ */
 export async function runWithClient<T>(
   opts: CommonAuthOptions,
   fn: (client: HaravanClient) => Promise<T>,
@@ -31,7 +43,44 @@ export async function runWithClient<T>(
     accessToken: auth.accessToken,
   });
 
-  return fn(client);
+  try {
+    return await fn(client);
+  } catch (err: unknown) {
+    if (
+      err instanceof HaravanError &&
+      err.isAuthError &&
+      auth.source === 'keyring' &&
+      auth.profileName
+    ) {
+      const refreshed = await tryRefreshOnce(auth.profileName);
+      if (refreshed) {
+        emitWarn('I_TOKEN_AUTO_REFRESHED', `Access token auto-refreshed for profile "${auth.profileName}"`);
+        client.setAccessToken(refreshed);
+        return await fn(client);
+      }
+    }
+    throw err;
+  }
+}
+
+async function tryRefreshOnce(profileName: string): Promise<string | null> {
+  const cfg = await loadConfig();
+  const entry = getProfile(cfg, profileName);
+  if (!entry || entry.profile.auth_method !== 'oauth' || !entry.profile.app_id) {
+    return null;
+  }
+  const refreshToken = await getKeyringRefreshToken(profileName);
+  const appSecret = await getKeyringAppSecret(profileName);
+  if (!refreshToken || !appSecret) return null;
+
+  try {
+    const result = await refreshAccessToken(entry.profile.app_id, appSecret, refreshToken);
+    await setKeyringToken(profileName, result.accessToken);
+    if (result.refreshToken) await setKeyringRefreshToken(profileName, result.refreshToken);
+    return result.accessToken;
+  } catch {
+    return null;
+  }
 }
 
 export function handleCommandError(err: unknown): never {
