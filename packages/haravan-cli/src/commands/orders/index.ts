@@ -1,15 +1,15 @@
 import { Command } from 'commander';
-import { listOrders, getOrder, countOrders } from '@trngthnh369/haravan-api-client';
+import { listOrders, getOrder, countOrders, paginateItems } from '@trngthnh369/haravan-api-client';
 import { runWithClient, handleCommandError, type CommonAuthOptions } from '../../lib/run-with-client.js';
-import { withAuthFlags, withListFlags, flagsToListParams, type ListFlagValues } from '../../lib/common-flags.js';
-import { pluckFields } from '../../lib/output-fields.js';
+import { withAuthFlags, withListFlags, withOutputFlags, flagsToListParams, type ListFlagValues, type OutputFlagValues } from '../../lib/common-flags.js';
+import { formatAndWrite } from '../../output/format.js';
+import { writeNdjsonLine } from '../../output/stream.js';
 import { ExitCode } from '../../lib/exit-codes.js';
 
-interface OrdersListOpts extends CommonAuthOptions, ListFlagValues {
+interface OrdersListOpts extends CommonAuthOptions, ListFlagValues, OutputFlagValues {
   status?: string;
   financialStatus?: string;
   fulfillmentStatus?: string;
-  outputFields?: string;
 }
 
 interface OrderGetOpts extends CommonAuthOptions {
@@ -27,25 +27,28 @@ interface OrdersCountOpts extends CommonAuthOptions {
 export function buildOrdersCommand(): Command {
   const orders = new Command('orders').description('Manage Haravan orders');
 
-  const listCmd = withListFlags(withAuthFlags(new Command('list')))
-    .description('List orders')
+  const listCmd = withOutputFlags(withListFlags(withAuthFlags(new Command('list'))))
+    .description('List orders (supports --all auto-pagination + --stream NDJSON + --jq + --template)')
     .option('--status <s>', 'order status: open, closed, cancelled, any')
     .option('--financial-status <s>', 'financial status: pending, paid, partially_paid, refunded, ...')
     .option('--fulfillment-status <s>', 'fulfillment status: fulfilled, partial, unshipped, any')
-    .option('--output-fields <list>', 'CLI-side field selection (post-fetch pluck)')
     .action(async (opts: OrdersListOpts) => {
       try {
-        const data = await runWithClient(opts, async (client) => {
-          const params: Record<string, unknown> = {
+        await runWithClient(opts, async (client) => {
+          const baseParams: Record<string, unknown> = {
             ...flagsToListParams(opts),
             ...(opts.status ? { status: opts.status } : {}),
             ...(opts.financialStatus ? { financial_status: opts.financialStatus } : {}),
             ...(opts.fulfillmentStatus ? { fulfillment_status: opts.fulfillmentStatus } : {}),
           };
-          const res = await listOrders(client, params);
-          return res.data;
+
+          if (opts.all) {
+            await streamPaginated(opts, async (params) => listOrders(client, params));
+          } else {
+            const res = await listOrders(client, baseParams);
+            await formatAndWrite(res.data, opts);
+          }
         });
-        process.stdout.write(JSON.stringify(pluckFields(data, opts.outputFields), null, 2) + '\n');
         process.exit(ExitCode.OK);
       } catch (err) { handleCommandError(err); }
     });
@@ -95,4 +98,31 @@ export function buildOrdersCommand(): Command {
   orders.addCommand(getCmd);
   orders.addCommand(countCmd);
   return orders;
+}
+
+async function streamPaginated<T extends { id?: number }>(
+  opts: ListFlagValues & OutputFlagValues,
+  fetcher: (params: Record<string, unknown>) => Promise<{ data: T[] }>,
+): Promise<void> {
+  const baseParams = flagsToListParams(opts);
+  const collected: T[] = [];
+  const useStream = opts.stream === true;
+
+  const paginationOpts: Parameters<typeof paginateItems>[2] = {
+    onProgress: (e) => process.stderr.write(JSON.stringify(e) + '\n'),
+  };
+  if (opts.maxRecords !== undefined) paginationOpts.maxRecords = opts.maxRecords;
+  if (opts.maxPages !== undefined) paginationOpts.maxPages = opts.maxPages;
+
+  for await (const item of paginateItems<T>(fetcher, baseParams, paginationOpts)) {
+    if (useStream && !opts.outputFields && !opts.jq && !opts.template) {
+      writeNdjsonLine(item);
+    } else {
+      collected.push(item);
+    }
+  }
+
+  if (!useStream || opts.outputFields || opts.jq || opts.template) {
+    await formatAndWrite(collected, opts);
+  }
 }

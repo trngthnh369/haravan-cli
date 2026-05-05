@@ -6,36 +6,36 @@ import {
   listVariants,
   getVariant,
   countVariants,
+  paginateItems,
 } from '@trngthnh369/haravan-api-client';
 import { runWithClient, handleCommandError, type CommonAuthOptions } from '../../lib/run-with-client.js';
-import { withAuthFlags, withListFlags, flagsToListParams, type ListFlagValues } from '../../lib/common-flags.js';
-import { pluckFields } from '../../lib/output-fields.js';
+import { withAuthFlags, withListFlags, withOutputFlags, flagsToListParams, type ListFlagValues, type OutputFlagValues } from '../../lib/common-flags.js';
+import { formatAndWrite } from '../../output/format.js';
+import { writeNdjsonLine } from '../../output/stream.js';
 import { ExitCode } from '../../lib/exit-codes.js';
 
-interface ProductsListOpts extends CommonAuthOptions, ListFlagValues {
+interface ProductsListOpts extends CommonAuthOptions, ListFlagValues, OutputFlagValues {
   collectionId?: number;
   productType?: string;
   vendor?: string;
   handle?: string;
   publishedStatus?: string;
-  outputFields?: string;
 }
 
 export function buildProductsCommand(): Command {
   const products = new Command('products').description('Manage Haravan products');
 
-  const listCmd = withListFlags(withAuthFlags(new Command('list')))
-    .description('List products')
+  const listCmd = withOutputFlags(withListFlags(withAuthFlags(new Command('list'))))
+    .description('List products (supports --all auto-pagination + --stream NDJSON + --jq + --template)')
     .option('--collection-id <n>', 'filter by collection', (v) => Number.parseInt(v, 10))
     .option('--product-type <t>', 'filter by product type')
     .option('--vendor <v>', 'filter by vendor')
     .option('--handle <h>', 'filter by handle (URL slug)')
     .option('--published-status <s>', 'published, unpublished, any')
-    .option('--output-fields <list>', 'CLI-side field selection')
     .action(async (opts: ProductsListOpts) => {
       try {
-        const data = await runWithClient(opts, async (client) => {
-          const params: Record<string, unknown> = {
+        await runWithClient(opts, async (client) => {
+          const baseParams: Record<string, unknown> = {
             ...flagsToListParams(opts),
             ...(opts.collectionId !== undefined ? { collection_id: opts.collectionId } : {}),
             ...(opts.productType ? { product_type: opts.productType } : {}),
@@ -43,10 +43,35 @@ export function buildProductsCommand(): Command {
             ...(opts.handle ? { handle: opts.handle } : {}),
             ...(opts.publishedStatus ? { published_status: opts.publishedStatus } : {}),
           };
-          const res = await listProducts(client, params);
-          return res.data;
+
+          if (opts.all) {
+            const collected: Array<{ id?: number }> = [];
+            const useStream = opts.stream === true;
+            const paginationOpts: Parameters<typeof paginateItems>[2] = {
+              onProgress: (e) => process.stderr.write(JSON.stringify(e) + '\n'),
+            };
+            if (opts.maxRecords !== undefined) paginationOpts.maxRecords = opts.maxRecords;
+            if (opts.maxPages !== undefined) paginationOpts.maxPages = opts.maxPages;
+
+            for await (const item of paginateItems<{ id?: number }>(
+              async (p) => listProducts(client, p),
+              baseParams,
+              paginationOpts,
+            )) {
+              if (useStream && !opts.outputFields && !opts.jq && !opts.template) {
+                writeNdjsonLine(item);
+              } else {
+                collected.push(item);
+              }
+            }
+            if (!useStream || opts.outputFields || opts.jq || opts.template) {
+              await formatAndWrite(collected, opts);
+            }
+          } else {
+            const res = await listProducts(client, baseParams);
+            await formatAndWrite(res.data, opts);
+          }
         });
-        process.stdout.write(JSON.stringify(pluckFields(data, opts.outputFields), null, 2) + '\n');
         process.exit(ExitCode.OK);
       } catch (err) { handleCommandError(err); }
     });

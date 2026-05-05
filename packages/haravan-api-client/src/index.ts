@@ -7,6 +7,26 @@ export function packageName(): string {
 export { HaravanClient, HaravanError } from './client.js';
 export type { HaravanClientOptions, HaravanResponse, RateLimitInfo } from './client.js';
 
+export {
+  makeInitialSnapshot,
+  estimateUsage,
+  preflightSleepMs,
+  applyServerHeader,
+  decideRetry,
+  sleep,
+  paginateItems,
+  collectAll,
+} from './middleware/index.js';
+export type {
+  BucketSnapshot,
+  RateLimitOptions,
+  RetryOptions,
+  RetryDecision,
+  PaginationProgressEvent,
+  PaginateOptions,
+  PageFetcher,
+} from './middleware/index.js';
+
 export type {
   Shop,
   ShopResponse,

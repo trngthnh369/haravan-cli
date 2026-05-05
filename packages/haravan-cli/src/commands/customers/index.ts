@@ -7,25 +7,51 @@ import {
   listCustomerAddresses,
   getCustomerAddress,
   listCustomerGroups,
+  paginateItems,
 } from '@trngthnh369/haravan-api-client';
 import { runWithClient, handleCommandError, type CommonAuthOptions } from '../../lib/run-with-client.js';
-import { withAuthFlags, withListFlags, flagsToListParams, type ListFlagValues } from '../../lib/common-flags.js';
-import { pluckFields } from '../../lib/output-fields.js';
+import { withAuthFlags, withListFlags, withOutputFlags, flagsToListParams, type ListFlagValues, type OutputFlagValues } from '../../lib/common-flags.js';
+import { formatAndWrite } from '../../output/format.js';
+import { writeNdjsonLine } from '../../output/stream.js';
 import { ExitCode } from '../../lib/exit-codes.js';
 
 export function buildCustomersCommand(): Command {
   const customers = new Command('customers').description('Manage Haravan customers');
 
-  const listCmd = withListFlags(withAuthFlags(new Command('list')))
-    .description('List customers')
-    .option('--output-fields <list>', 'CLI-side field selection')
-    .action(async (opts: CommonAuthOptions & ListFlagValues & { outputFields?: string }) => {
+  const listCmd = withOutputFlags(withListFlags(withAuthFlags(new Command('list'))))
+    .description('List customers (supports --all auto-pagination + --stream NDJSON + --jq + --template)')
+    .action(async (opts: CommonAuthOptions & ListFlagValues & OutputFlagValues) => {
       try {
-        const data = await runWithClient(opts, async (client) => {
-          const res = await listCustomers(client, flagsToListParams(opts));
-          return res.data;
+        await runWithClient(opts, async (client) => {
+          const baseParams = flagsToListParams(opts);
+          if (opts.all) {
+            const collected: Array<{ id?: number }> = [];
+            const useStream = opts.stream === true;
+            const paginationOpts: Parameters<typeof paginateItems>[2] = {
+              onProgress: (e) => process.stderr.write(JSON.stringify(e) + '\n'),
+            };
+            if (opts.maxRecords !== undefined) paginationOpts.maxRecords = opts.maxRecords;
+            if (opts.maxPages !== undefined) paginationOpts.maxPages = opts.maxPages;
+
+            for await (const item of paginateItems<{ id?: number }>(
+              async (p) => listCustomers(client, p),
+              baseParams,
+              paginationOpts,
+            )) {
+              if (useStream && !opts.outputFields && !opts.jq && !opts.template) {
+                writeNdjsonLine(item);
+              } else {
+                collected.push(item);
+              }
+            }
+            if (!useStream || opts.outputFields || opts.jq || opts.template) {
+              await formatAndWrite(collected, opts);
+            }
+          } else {
+            const res = await listCustomers(client, baseParams);
+            await formatAndWrite(res.data, opts);
+          }
         });
-        process.stdout.write(JSON.stringify(pluckFields(data, opts.outputFields), null, 2) + '\n');
         process.exit(ExitCode.OK);
       } catch (err) { handleCommandError(err); }
     });

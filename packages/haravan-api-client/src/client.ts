@@ -1,10 +1,33 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import {
+  makeInitialSnapshot,
+  preflightSleepMs,
+  applyServerHeader,
+  decideRetry,
+  sleep,
+  type BucketSnapshot,
+  type RateLimitOptions,
+  type RetryOptions,
+} from './middleware/index.js';
 
 export interface HaravanClientOptions {
   shopDomain: string;
   accessToken: string;
   timeoutMs?: number;
   baseURL?: string;
+  rateLimit?: RateLimitOptions & {
+    /** Initial bucket snapshot (e.g. restored from disk). */
+    initialSnapshot?: BucketSnapshot;
+    /** Called after each request to persist updated snapshot. */
+    onSnapshot?: (snap: BucketSnapshot) => void;
+    /** Disable preflight throttling (for testing). */
+    disabled?: boolean;
+  };
+  retry?: RetryOptions & {
+    disabled?: boolean;
+    /** Called when a retry is scheduled. */
+    onRetry?: (info: { attempt: number; delayMs: number; reason: string; status?: number }) => void;
+  };
 }
 
 export interface RateLimitInfo {
@@ -81,11 +104,17 @@ export class HaravanClient {
   readonly baseURL: string;
   private accessToken: string;
   private readonly axios: AxiosInstance;
+  private bucket: BucketSnapshot;
+  private readonly rateLimitOpts: NonNullable<HaravanClientOptions['rateLimit']>;
+  private readonly retryOpts: NonNullable<HaravanClientOptions['retry']>;
 
   constructor(options: HaravanClientOptions) {
     this.shopDomain = options.shopDomain;
     this.accessToken = options.accessToken;
     this.baseURL = buildBaseUrlFromShop(options.shopDomain, options.baseURL);
+    this.rateLimitOpts = options.rateLimit ?? {};
+    this.retryOpts = options.retry ?? {};
+    this.bucket = options.rateLimit?.initialSnapshot ?? makeInitialSnapshot(this.rateLimitOpts);
 
     this.axios = axios.create({
       baseURL: this.baseURL,
@@ -104,6 +133,11 @@ export class HaravanClient {
     this.accessToken = token;
   }
 
+  /** Expose current bucket snapshot (for persistence + doctor). */
+  getBucketSnapshot(): BucketSnapshot {
+    return { ...this.bucket };
+  }
+
   async request<T = unknown>(
     method: string,
     path: string,
@@ -118,28 +152,75 @@ export class HaravanClient {
       cfg.data = options.data;
     }
 
-    let response: AxiosResponse<T>;
-    try {
-      response = await this.axios.request<T>(cfg);
-    } catch (err: unknown) {
-      const e = err as { response?: AxiosResponse; message?: string; code?: string };
-      if (e.response) {
-        const rateLimit = parseRateLimit(e.response.headers as Record<string, unknown>);
-        throw new HaravanError(
-          `Haravan ${method.toUpperCase()} ${path} → ${e.response.status}`,
-          e.response.status,
-          e.response.data,
-          rateLimit.retryAfterSeconds,
-        );
+    let attempt = 0;
+    while (true) {
+      // Pre-flight rate-limit throttle
+      if (!this.rateLimitOpts.disabled) {
+        const sleepMs = preflightSleepMs(this.bucket, this.rateLimitOpts);
+        if (sleepMs > 0) await sleep(sleepMs);
       }
-      throw err;
-    }
 
-    return {
-      data: response.data,
-      status: response.status,
-      rateLimit: parseRateLimit(response.headers as Record<string, unknown>),
-    };
+      try {
+        const response: AxiosResponse<T> = await this.axios.request<T>(cfg);
+        const headers = response.headers as Record<string, unknown>;
+        const headerValue = String(headers['x-haravan-api-call-limit'] ?? '');
+        this.bucket = applyServerHeader(this.bucket, headerValue);
+        if (this.rateLimitOpts.onSnapshot) this.rateLimitOpts.onSnapshot(this.bucket);
+
+        return {
+          data: response.data,
+          status: response.status,
+          rateLimit: parseRateLimit(headers),
+        };
+      } catch (err: unknown) {
+        const e = err as { response?: AxiosResponse; message?: string; code?: string };
+
+        // Update bucket from error response too
+        if (e.response) {
+          const headers = e.response.headers as Record<string, unknown>;
+          const headerValue = String(headers['x-haravan-api-call-limit'] ?? '');
+          this.bucket = applyServerHeader(this.bucket, headerValue);
+          if (this.rateLimitOpts.onSnapshot) this.rateLimitOpts.onSnapshot(this.bucket);
+        }
+
+        const status = e.response?.status;
+        const retryAfterRaw = e.response?.headers?.['retry-after'];
+        const retryAfterSeconds = retryAfterRaw != null && retryAfterRaw !== ''
+          ? Number.parseFloat(String(retryAfterRaw))
+          : undefined;
+
+        if (!this.retryOpts.disabled) {
+          const decision = decideRetry(attempt, {
+            ...(status !== undefined ? { status } : {}),
+            ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+            ...(e.code !== undefined ? { networkErrorCode: e.code } : {}),
+          }, this.retryOpts);
+          if (decision.shouldRetry) {
+            if (this.retryOpts.onRetry) {
+              this.retryOpts.onRetry({
+                attempt: attempt + 1,
+                delayMs: decision.delayMs,
+                reason: decision.reason,
+                ...(status !== undefined ? { status } : {}),
+              });
+            }
+            await sleep(decision.delayMs);
+            attempt++;
+            continue;
+          }
+        }
+
+        if (e.response) {
+          throw new HaravanError(
+            `Haravan ${method.toUpperCase()} ${path} → ${e.response.status}`,
+            e.response.status,
+            e.response.data,
+            retryAfterSeconds,
+          );
+        }
+        throw err;
+      }
+    }
   }
 
   get<T = unknown>(path: string, params?: Record<string, unknown>): Promise<HaravanResponse<T>> {

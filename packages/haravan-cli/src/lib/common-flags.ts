@@ -19,6 +19,27 @@ export function withListFlags(cmd: Command): Command {
     .option('--updated-at-max <iso>', 'updated before (ISO 8601)');
 }
 
+export function withOutputFlags(cmd: Command): Command {
+  return cmd
+    .option('--output-fields <list>', 'CLI-side field selection (post-fetch dot-path pluck, e.g. id,customer.email)')
+    .option('--jq <expr>', 'apply jq filter to output (in-process node-jq)')
+    .option('--template <handlebars>', 'render output via handlebars template (per-item if array)')
+    .option('--stream', 'NDJSON output: one item per line, flush per item (great for --all)', false)
+    .option('--all', 'auto-paginate ALL pages (capped at 5000 records / 20 pages)', false)
+    .option('--max-records <n>', 'override --all max records cap (default 5000)', parseIntFlag)
+    .option('--max-pages <n>', 'override --all max pages cap (default 20)', parseIntFlag);
+}
+
+export interface OutputFlagValues {
+  outputFields?: string;
+  jq?: string;
+  template?: string;
+  stream?: boolean;
+  all?: boolean;
+  maxRecords?: number;
+  maxPages?: number;
+}
+
 function parseIntFlag(value: string): number {
   const n = Number.parseInt(value, 10);
   if (!Number.isFinite(n)) {

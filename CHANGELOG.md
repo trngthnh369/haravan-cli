@@ -9,6 +9,13 @@ project tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- 2026-05-05: **Phase 5** hoàn thành — middleware infra + output trio:
+  - `@trngthnh369/haravan-api-client/middleware/`: `rate-limit.ts` (Haravan leaky bucket 80/4 with time-decay estimation, preflight sleep, server header sync), `retry.ts` (exp backoff jitter for 429 + 5xx + retryable network errors, max 3 attempts), `pagination.ts` (`paginateItems` async generator + `collectAll` helper, page/since_id modes, max records/pages caps, progress callbacks).
+  - `HaravanClient` integrate rate-limit pre-flight throttle + retry interceptor + bucket snapshot exposure (`getBucketSnapshot()`). New options: `rateLimit.{disabled,initialSnapshot,onSnapshot,...}`, `retry.{disabled,onRetry,maxRetries,baseDelayMs,maxDelayMs}`.
+  - `@trngthnh369/haravan-cli/output/`: `jq.ts` (in-process node-jq), `template.ts` (handlebars per-item), `stream.ts` (NDJSON line writer), `format.ts` (pipeline orchestrator: outputFields → jq → template/stream/json).
+  - New common flags: `--all`, `--stream`, `--jq <expr>`, `--template <hbs>`, `--max-records`, `--max-pages`, `--output-fields a,b.c`. Wired into `orders list`, `products list`, `customers list`.
+  - Pagination progress events emitted as NDJSON on **stderr** during `--all`, stdout reserved for data.
+  - 74 tests pass (36 api-client + 38 cli, +15 middleware + 10 output tests).
 - 2026-05-05: **Phase 4** hoàn thành — OAuth 2.0 flow + auto-refresh:
   - `oauth-flow.ts`: `performOAuthLogin()` (CSRF state, callback http server, 5min timeout) + `refreshAccessToken()` (refresh_token grant). No browser auto-open — print URL to stderr (agent-first).
   - keyring extended: `setKeyringRefreshToken/getKeyringRefreshToken` (suffix `:refresh`), `setKeyringAppSecret/getKeyringAppSecret` (suffix `:app-secret`), `deleteAllKeyringEntriesForProfile()`. `listKeyringAccounts()` now filters out suffixed entries.

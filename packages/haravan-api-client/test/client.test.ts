@@ -12,6 +12,8 @@ describe('HaravanClient', () => {
     client = new HaravanClient({
       shopDomain: 'test.myharavan.com',
       accessToken: 'token-abc',
+      retry: { disabled: true },
+      rateLimit: { disabled: true },
     });
     mock = new MockAdapter((client as unknown as { axios: typeof axios }).axios);
   });
@@ -83,6 +85,8 @@ describe('getShop resource', () => {
     client = new HaravanClient({
       shopDomain: 'test.myharavan.com',
       accessToken: 'token-abc',
+      retry: { disabled: true },
+      rateLimit: { disabled: true },
     });
     mock = new MockAdapter((client as unknown as { axios: typeof axios }).axios);
   });
