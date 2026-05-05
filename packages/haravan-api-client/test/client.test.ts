@@ -17,33 +17,33 @@ describe('HaravanClient', () => {
   });
 
   it('sends Bearer token in Authorization header', async () => {
-    mock.onGet('/admin/shop.json').reply((config) => {
+    mock.onGet('/com/shop.json').reply((config) => {
       const auth = (config.headers ?? {})['Authorization'];
       expect(auth).toBe('Bearer token-abc');
       return [200, { shop: { id: 1, name: 'Test', email: 'x@y.z', domain: 'test.myharavan.com' } }];
     });
 
-    const res = await client.get('/admin/shop.json');
+    const res = await client.get('/com/shop.json');
     expect(res.status).toBe(200);
   });
 
   it('parses x-haravan-api-call-limit header', async () => {
-    mock.onGet('/admin/shop.json').reply(200, { shop: { id: 1 } }, {
+    mock.onGet('/com/shop.json').reply(200, { shop: { id: 1 } }, {
       'x-haravan-api-call-limit': '12/80',
     });
 
-    const res = await client.get('/admin/shop.json');
+    const res = await client.get('/com/shop.json');
     expect(res.rateLimit.used).toBe(12);
     expect(res.rateLimit.max).toBe(80);
     expect(res.rateLimit.retryAfterSeconds).toBeUndefined();
   });
 
   it('throws HaravanError with isAuthError on 401', async () => {
-    mock.onGet('/admin/shop.json').reply(401, { errors: 'Unauthorized' });
+    mock.onGet('/com/shop.json').reply(401, { errors: 'Unauthorized' });
 
-    await expect(client.get('/admin/shop.json')).rejects.toThrow(HaravanError);
+    await expect(client.get('/com/shop.json')).rejects.toThrow(HaravanError);
     try {
-      await client.get('/admin/shop.json');
+      await client.get('/com/shop.json');
     } catch (err) {
       expect(err).toBeInstanceOf(HaravanError);
       expect((err as HaravanError).isAuthError).toBe(true);
@@ -52,12 +52,12 @@ describe('HaravanClient', () => {
   });
 
   it('throws HaravanError with retryAfterSeconds on 429', async () => {
-    mock.onGet('/admin/shop.json').reply(429, { errors: 'Throttled' }, {
+    mock.onGet('/com/shop.json').reply(429, { errors: 'Throttled' }, {
       'retry-after': '2.5',
     });
 
     try {
-      await client.get('/admin/shop.json');
+      await client.get('/com/shop.json');
     } catch (err) {
       expect(err).toBeInstanceOf(HaravanError);
       expect((err as HaravanError).isRateLimit).toBe(true);
@@ -67,11 +67,11 @@ describe('HaravanClient', () => {
 
   it('setAccessToken updates Bearer', async () => {
     client.setAccessToken('new-token');
-    mock.onGet('/admin/shop.json').reply((config) => {
+    mock.onGet('/com/shop.json').reply((config) => {
       expect((config.headers ?? {})['Authorization']).toBe('Bearer new-token');
       return [200, { shop: {} }];
     });
-    await client.get('/admin/shop.json');
+    await client.get('/com/shop.json');
   });
 });
 
@@ -88,7 +88,7 @@ describe('getShop resource', () => {
   });
 
   it('returns Shop unwrapped from { shop: ... }', async () => {
-    mock.onGet('/admin/shop.json').reply(200, {
+    mock.onGet('/com/shop.json').reply(200, {
       shop: {
         id: 12345,
         name: 'Pierre Cardin VN',

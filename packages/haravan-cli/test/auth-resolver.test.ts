@@ -21,7 +21,9 @@ describe('resolveAuth — priority order', () => {
     expect(res.accessToken).toBe('env-token');
   });
 
-  it('throws AuthResolutionError when no auth source available', async () => {
-    await expect(resolveAuth({ env: {} })).rejects.toThrow(AuthResolutionError);
+  it('throws AuthResolutionError when explicit profile does not exist', async () => {
+    await expect(
+      resolveAuth({ env: {}, flagProfile: '__nonexistent_profile_for_testing__' }),
+    ).rejects.toThrow(AuthResolutionError);
   });
 });
