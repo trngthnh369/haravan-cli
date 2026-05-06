@@ -5,9 +5,33 @@ Tất cả thay đổi đáng chú ý của project sẽ được ghi nhận tro
 Format theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 project tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.0] - 2026-05-06
 
 ### Added
+
+- **Phase 12** — release docs:
+  - README đầy đủ: install + quickstart 5min + agent integration (Claude Code/n8n/Python/Bash) + output trio + exit codes + multi-shop + troubleshooting + roadmap.
+  - `docs/architecture.md`, `docs/command-reference.md`, `docs/agent-integration.md`.
+  - npm pack verified — api-client 27.4kB / haravan-cli 44.7kB tarballs install fresh OK.
+- **Phase 6 (mutations subset)** — write commands cho daily ops:
+  - `orders confirm/close/open/cancel/update`, `products update`, `customers update`, `inventory adjust`. All với `--dry-run` universal flag.
+- **Phase 11** — `doctor --json` structured preflight (auth/rate_limit/latency/shop_info/schemas/config + recommendations).
+- **Phase 8a** — Smart aggregations (3/7): `orders-summary`, `top-products`, `customer-segments` (RFM 8 segs).
+- **Phase 5** — middleware infra (rate-limit leaky bucket 80/4 + retry exp backoff + pagination async generator) + output trio (jq/template/stream/--all/--output-fields).
+- **Phase 4** — OAuth 2.0 flow + auto-refresh on 401 (transparent retry).
+- **Phase 3** — Read commands (orders/products/customers/inventory) + profile/config management.
+- **Phase 2** — Auth 4-tier (flag→env→keyring→config) + shop get end-to-end.
+- **Phase 1** — Monorepo skeleton (TS ESM + commander + vitest + axios + keytar + js-yaml + zod).
+
+### Notes
+
+- 40+ leaf commands. 8 topics. 82 tests pass (44 api-client + 38 cli).
+- 2 packages: `@trngthnh369/haravan-cli` (binary) + `@trngthnh369/haravan-api-client` (lib).
+- License MIT.
+
+## [Unreleased]
+
+### Added (legacy log entries — superseded by 0.1.0 above)
 
 - 2026-05-06: **Phase 11 + Phase 8 (3/7 smart cmds)** hoàn thành:
   - `commands/doctor.ts`: structured preflight với 6 checks (auth, rate_limit, latency 3-ping avg, shop_info, schemas pending, config). Exit 0=ok / 1=warn / 2=critical. `--check <name>` filter, `--json` default. Recommendations array với severity + suggested_action.
