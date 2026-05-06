@@ -14,6 +14,7 @@ import { withAuthFlags, withListFlags, withOutputFlags, flagsToListParams, type 
 import { formatAndWrite } from '../../output/format.js';
 import { writeNdjsonLine } from '../../output/stream.js';
 import { ExitCode } from '../../lib/exit-codes.js';
+import { buildCustomerUpdateCommand } from './mutations.js';
 
 export function buildCustomersCommand(): Command {
   const customers = new Command('customers').description('Manage Haravan customers');
@@ -170,5 +171,6 @@ export function buildCustomersCommand(): Command {
   customers.addCommand(countCmd);
   customers.addCommand(groupsCmd);
   customers.addCommand(addresses);
+  customers.addCommand(buildCustomerUpdateCommand());
   return customers;
 }

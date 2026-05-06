@@ -103,10 +103,26 @@ export {
   listCustomerGroups,
   listLocations,
   getLocation,
+  confirmOrder,
+  closeOrder,
+  openOrder,
+  cancelOrder,
+  updateOrder,
+  updateProduct,
+  updateCustomer,
+  adjustInventory,
 } from './resources/index.js';
 
 export type {
   OrdersListParams,
   ProductsListParams,
   CustomersListParams,
+  OrderCancelReason,
+  CancelOrderBody,
+  OrderUpdateBody,
+  ProductUpdateBody,
+  CustomerUpdateBody,
+  InventoryAdjustReason,
+  InventoryAdjustLineItem,
+  InventoryAdjustBody,
 } from './resources/index.js';

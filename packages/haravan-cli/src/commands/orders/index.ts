@@ -5,6 +5,13 @@ import { withAuthFlags, withListFlags, withOutputFlags, flagsToListParams, type 
 import { formatAndWrite } from '../../output/format.js';
 import { writeNdjsonLine } from '../../output/stream.js';
 import { ExitCode } from '../../lib/exit-codes.js';
+import {
+  buildOrderConfirmCommand,
+  buildOrderCloseCommand,
+  buildOrderOpenCommand,
+  buildOrderCancelCommand,
+  buildOrderUpdateCommand,
+} from './mutations.js';
 
 interface OrdersListOpts extends CommonAuthOptions, ListFlagValues, OutputFlagValues {
   status?: string;
@@ -97,6 +104,11 @@ export function buildOrdersCommand(): Command {
   orders.addCommand(listCmd);
   orders.addCommand(getCmd);
   orders.addCommand(countCmd);
+  orders.addCommand(buildOrderConfirmCommand());
+  orders.addCommand(buildOrderCloseCommand());
+  orders.addCommand(buildOrderOpenCommand());
+  orders.addCommand(buildOrderCancelCommand());
+  orders.addCommand(buildOrderUpdateCommand());
   return orders;
 }
 

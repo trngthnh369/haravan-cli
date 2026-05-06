@@ -3,6 +3,7 @@ import { listLocations, getLocation } from '@trngthnh369/haravan-api-client';
 import { runWithClient, handleCommandError, type CommonAuthOptions } from '../../lib/run-with-client.js';
 import { withAuthFlags } from '../../lib/common-flags.js';
 import { ExitCode } from '../../lib/exit-codes.js';
+import { buildInventoryAdjustCommand } from './adjust.js';
 
 export function buildInventoryCommand(): Command {
   const inventory = new Command('inventory').description('Inventory & locations');
@@ -36,5 +37,6 @@ export function buildInventoryCommand(): Command {
 
   inventory.addCommand(locationsCmd);
   inventory.addCommand(locationGetCmd);
+  inventory.addCommand(buildInventoryAdjustCommand());
   return inventory;
 }

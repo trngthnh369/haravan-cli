@@ -13,6 +13,7 @@ import { withAuthFlags, withListFlags, withOutputFlags, flagsToListParams, type 
 import { formatAndWrite } from '../../output/format.js';
 import { writeNdjsonLine } from '../../output/stream.js';
 import { ExitCode } from '../../lib/exit-codes.js';
+import { buildProductUpdateCommand } from './mutations.js';
 
 interface ProductsListOpts extends CommonAuthOptions, ListFlagValues, OutputFlagValues {
   collectionId?: number;
@@ -176,5 +177,6 @@ export function buildProductsCommand(): Command {
   products.addCommand(getCmd);
   products.addCommand(countCmd);
   products.addCommand(variants);
+  products.addCommand(buildProductUpdateCommand());
   return products;
 }

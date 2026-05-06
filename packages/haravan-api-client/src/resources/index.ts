@@ -21,3 +21,24 @@ export {
 } from './customers.js';
 export type { CustomersListParams } from './customers.js';
 export { listLocations, getLocation } from './inventory.js';
+
+export {
+  confirmOrder,
+  closeOrder,
+  openOrder,
+  cancelOrder,
+  updateOrder,
+  updateProduct,
+  updateCustomer,
+  adjustInventory,
+} from './mutations.js';
+export type {
+  OrderCancelReason,
+  CancelOrderBody,
+  OrderUpdateBody,
+  ProductUpdateBody,
+  CustomerUpdateBody,
+  InventoryAdjustReason,
+  InventoryAdjustLineItem,
+  InventoryAdjustBody,
+} from './mutations.js';
