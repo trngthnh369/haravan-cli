@@ -17,6 +17,32 @@ export {
   paginateItems,
   collectAll,
 } from './middleware/index.js';
+
+export {
+  computeOrdersSummary,
+  computePriorComparison,
+  computeTopProducts,
+  computeRfm,
+  median,
+  p90,
+  pctChange,
+  priorPeriodIso,
+  hoursBetween,
+  toNumber,
+  nowIso,
+  daysAgoIso,
+} from './smart/index.js';
+export type {
+  OrdersSummaryMetrics,
+  OrdersSummaryComparison,
+  TopProductRow,
+  TopProductsOptions,
+  CustomerInput,
+  CustomerSegmentRecord,
+  RfmSegment,
+  RfmSummary,
+  ComputeRfmOptions,
+} from './smart/index.js';
 export type {
   BucketSnapshot,
   RateLimitOptions,

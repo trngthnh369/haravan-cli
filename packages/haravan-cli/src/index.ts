@@ -9,6 +9,8 @@ import { buildOrdersCommand } from './commands/orders/index.js';
 import { buildProductsCommand } from './commands/products/index.js';
 import { buildCustomersCommand } from './commands/customers/index.js';
 import { buildInventoryCommand } from './commands/inventory/index.js';
+import { buildSmartCommand } from './commands/smart/index.js';
+import { buildDoctorCommand } from './commands/doctor.js';
 
 const VERSION = '0.1.0';
 
@@ -31,6 +33,8 @@ export function buildProgram(): Command {
   program.addCommand(buildProductsCommand());
   program.addCommand(buildCustomersCommand());
   program.addCommand(buildInventoryCommand());
+  program.addCommand(buildSmartCommand());
+  program.addCommand(buildDoctorCommand());
 
   return program;
 }

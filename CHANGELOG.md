@@ -9,6 +9,11 @@ project tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- 2026-05-06: **Phase 11 + Phase 8 (3/7 smart cmds)** hoàn thành:
+  - `commands/doctor.ts`: structured preflight với 6 checks (auth, rate_limit, latency 3-ping avg, shop_info, schemas pending, config). Exit 0=ok / 1=warn / 2=critical. `--check <name>` filter, `--json` default. Recommendations array với severity + suggested_action.
+  - `api-client/smart/`: pure formula functions (no I/O) — `orders-summary` (total/AOV/breakdown/cancel/COD/discount + prior comparison), `top-products` (rank by revenue, group by product/variant, exclude cancelled), `customer-segments` (RFM quintile scoring + 8-segment classification + action suggestions). Helpers: median/p90/pctChange/priorPeriodIso/hoursBetween/toNumber/daysAgoIso.
+  - `cli commands/smart/`: 3 commands wire formulas to live data — `smart orders-summary --range 30d --no-compare`, `smart top-products --range 7d --top 10 --group-by product`, `smart customer-segments --min-orders 1 --include-records`.
+  - 82 tests pass (44 api-client + 38 cli, +9 smart formula tests).
 - 2026-05-05: **Phase 5** hoàn thành — middleware infra + output trio:
   - `@trngthnh369/haravan-api-client/middleware/`: `rate-limit.ts` (Haravan leaky bucket 80/4 with time-decay estimation, preflight sleep, server header sync), `retry.ts` (exp backoff jitter for 429 + 5xx + retryable network errors, max 3 attempts), `pagination.ts` (`paginateItems` async generator + `collectAll` helper, page/since_id modes, max records/pages caps, progress callbacks).
   - `HaravanClient` integrate rate-limit pre-flight throttle + retry interceptor + bucket snapshot exposure (`getBucketSnapshot()`). New options: `rateLimit.{disabled,initialSnapshot,onSnapshot,...}`, `retry.{disabled,onRetry,maxRetries,baseDelayMs,maxDelayMs}`.
