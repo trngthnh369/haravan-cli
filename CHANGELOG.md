@@ -9,6 +9,12 @@ project tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 > **⚠️ Security advisory**: v0.1.0 has C1 (token exfiltration via unvalidated shop URL) + C2 (OAuth callback bound to 0.0.0.0) + C6 (HTML injection in OAuth error response). **All v0.1.0 users should upgrade to ≥0.1.1.**
 
+### Post-review fixes (commit 3480716, on top of e4d1bc0)
+
+- **H2 stdout signal completed**: smart commands now propagate `_meta.truncated: true` + `truncation_reason: "max_records"|"max_pages"` to stdout JSON. Previously only emitted to stderr — agents reading stdout alone missed the signal.
+- **OAuth redirect_uri 127.0.0.1**: now matches server bind address (was `localhost`). Avoids IPv6 ::1 mismatch on some Linux/macOS configs. **BREAKING for OAuth apps** — Haravan dashboard whitelist must be updated from `http://localhost:3000/callback` to `http://127.0.0.1:3000/callback`.
+- **`--access-token-file` perms warning**: POSIX-only `statSync` check. If file mode has group/other read bits set (`& 0o077 !== 0`), emit `W_TOKEN_FILE_PERMS` warn (recommend `chmod 600`). Doesn't block.
+
 ### BREAKING CHANGES (SDK)
 
 - `HaravanClient` ctor now accepts `getAccessToken: () => string | Promise<string>` provider (preferred). Legacy `accessToken: string` still works with deprecation warning — will be removed in v0.2.0. Both throws if both provided. **Migration**: change `new HaravanClient({ accessToken: 'xxx' })` → `new HaravanClient({ getAccessToken: () => 'xxx' })`.
