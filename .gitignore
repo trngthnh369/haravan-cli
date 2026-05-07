@@ -12,3 +12,4 @@ Thumbs.db
 *.bak
 .vitest-cache/
 .cache/
+*.tgz
