@@ -1,15 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { loadConfig, getProfile } from '../config/loader.js';
 import { getKeyringToken } from './keyring.js';
 
 export interface ResolvedAuth {
   shopDomain: string;
   accessToken: string;
-  source: 'flag' | 'env' | 'keyring' | 'config';
+  source: 'flag' | 'flag-file' | 'flag-stdin' | 'env' | 'keyring' | 'config';
   profileName: string | null;
 }
 
 export interface ResolveOptions {
   flagToken?: string;
+  flagTokenFile?: string;
+  flagTokenStdin?: boolean;
   flagShop?: string;
   flagProfile?: string;
   env?: NodeJS.ProcessEnv;
@@ -22,9 +25,63 @@ export class AuthResolutionError extends Error {
   }
 }
 
+function readTokenFromFile(path: string): string {
+  const content = readFileSync(path, 'utf-8');
+  const firstLine = content.split(/\r?\n/)[0]?.trim() ?? '';
+  if (!firstLine) {
+    throw new AuthResolutionError(
+      `--access-token-file "${path}" is empty`,
+      'Ensure the file contains the token on the first line.',
+    );
+  }
+  return firstLine;
+}
+
+function readTokenFromStdin(): string {
+  // Synchronous stdin read (CLI startup, before any async work)
+  try {
+    const buf = readFileSync(0);
+    const firstLine = buf.toString('utf-8').split(/\r?\n/)[0]?.trim() ?? '';
+    if (!firstLine) {
+      throw new AuthResolutionError(
+        '--access-token-stdin: stdin is empty',
+        'Pipe the token to stdin: echo $TOKEN | haravan ...',
+      );
+    }
+    return firstLine;
+  } catch (err: unknown) {
+    if (err instanceof AuthResolutionError) throw err;
+    throw new AuthResolutionError(
+      '--access-token-stdin: failed to read stdin',
+      'Make sure stdin is piped: echo $TOKEN | haravan ...',
+    );
+  }
+}
+
 export async function resolveAuth(opts: ResolveOptions = {}): Promise<ResolvedAuth> {
   const env = opts.env ?? process.env;
 
+  // Priority 1a: --access-token-file (preferred over flag — not in process list)
+  if (opts.flagTokenFile && opts.flagShop) {
+    return {
+      shopDomain: opts.flagShop,
+      accessToken: readTokenFromFile(opts.flagTokenFile),
+      source: 'flag-file',
+      profileName: opts.flagProfile ?? null,
+    };
+  }
+
+  // Priority 1b: --access-token-stdin
+  if (opts.flagTokenStdin && opts.flagShop) {
+    return {
+      shopDomain: opts.flagShop,
+      accessToken: readTokenFromStdin(),
+      source: 'flag-stdin',
+      profileName: opts.flagProfile ?? null,
+    };
+  }
+
+  // Priority 1c: --access-token (legacy, in process list)
   if (opts.flagToken && opts.flagShop) {
     return {
       shopDomain: opts.flagShop,
@@ -34,6 +91,7 @@ export async function resolveAuth(opts: ResolveOptions = {}): Promise<ResolvedAu
     };
   }
 
+  // Priority 2: env vars
   const envToken = env['HARAVAN_ACCESS_TOKEN'];
   const envShop = env['HARAVAN_SHOP_DOMAIN'];
   if (envToken && envShop) {
@@ -45,6 +103,7 @@ export async function resolveAuth(opts: ResolveOptions = {}): Promise<ResolvedAu
     };
   }
 
+  // Priority 3: keyring (with profile metadata from config)
   const config = await loadConfig();
   const entry = getProfile(config, opts.flagProfile);
   if (!entry) {

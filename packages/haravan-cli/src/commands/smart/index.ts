@@ -7,7 +7,6 @@ import {
   computePriorComparison,
   computeTopProducts,
   computeRfm,
-  daysAgoIso,
   nowIso,
   priorPeriodIso,
   type Order,
@@ -15,6 +14,7 @@ import {
 } from '@trngthnh369/haravan-api-client';
 import { runWithClient, handleCommandError, type CommonAuthOptions } from '../../lib/run-with-client.js';
 import { withAuthFlags } from '../../lib/common-flags.js';
+import { resolveTzRange } from '../../lib/tz-range.js';
 import { ExitCode } from '../../lib/exit-codes.js';
 
 const ORDERS_FIELDS = 'id,total_price,financial_status,cancelled_status,cancel_reason,cancelled_at,source_name,gateway_code,fulfillment_status,created_at,total_discounts,discount_codes,location_id,line_items';
@@ -24,18 +24,18 @@ interface RangeOpts {
   range?: string;
   dateFrom?: string;
   dateTo?: string;
+  tz?: string;
 }
 
 function resolveRange(opts: RangeOpts): { from: string; to: string } {
-  const to = opts.dateTo ?? nowIso();
-  if (opts.dateFrom) return { from: opts.dateFrom, to };
-
-  const range = (opts.range ?? '30d').toLowerCase();
-  if (range === 'today') return { from: daysAgoIso(0).slice(0, 10) + 'T00:00:00Z', to };
-  if (range === 'yesterday') return { from: daysAgoIso(1).slice(0, 10) + 'T00:00:00Z', to: daysAgoIso(0).slice(0, 10) + 'T00:00:00Z' };
-  const m = range.match(/^(\d+)d$/);
-  if (m) return { from: daysAgoIso(Number.parseInt(m[1] ?? '30', 10)), to };
-  return { from: daysAgoIso(30), to };
+  // H8: timezone-aware. today/yesterday now respect --tz (default: system tz)
+  const r = resolveTzRange({
+    ...(opts.range !== undefined ? { range: opts.range } : {}),
+    ...(opts.dateFrom !== undefined ? { dateFrom: opts.dateFrom } : {}),
+    ...(opts.dateTo !== undefined ? { dateTo: opts.dateTo } : {}),
+    ...(opts.tz !== undefined ? { tz: opts.tz } : {}),
+  });
+  return { from: r.from, to: r.to };
 }
 
 async function fetchAllOrders(client: Parameters<typeof listOrders>[0], from: string, to: string, status: 'open' | 'closed' | 'cancelled' | 'any' = 'any'): Promise<Order[]> {
@@ -65,6 +65,7 @@ export function buildSmartCommand(): Command {
     .option('--range <r>', 'preset range: 7d / 14d / 30d / 90d / today / yesterday', '30d')
     .option('--date-from <iso>', 'override range — start')
     .option('--date-to <iso>', 'override range — end (default: now)')
+    .option('--tz <iana>', 'IANA timezone for today/yesterday (default: system, e.g. Asia/Ho_Chi_Minh)')
     .option('--no-compare', 'skip prior-period comparison', false)
     .action(async (opts: CommonAuthOptions & RangeOpts & { compare?: boolean }) => {
       try {
@@ -95,6 +96,7 @@ export function buildSmartCommand(): Command {
     .option('--range <r>', 'preset range', '30d')
     .option('--date-from <iso>', 'override range — start')
     .option('--date-to <iso>', 'override range — end')
+    .option('--tz <iana>', 'IANA timezone for today/yesterday')
     .option('--top <n>', 'top N (default: 10)', (v) => Number.parseInt(v, 10), 10)
     .option('--group-by <m>', 'group by "product" or "variant"', 'product')
     .option('--include-cancelled', 'include cancelled orders (default: exclude)', false)

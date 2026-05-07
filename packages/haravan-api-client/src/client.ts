@@ -9,23 +9,23 @@ import {
   type RateLimitOptions,
   type RetryOptions,
 } from './middleware/index.js';
+import { validateShopDomain } from './util/url.js';
 
 export interface HaravanClientOptions {
   shopDomain: string;
-  accessToken: string;
+  /** Preferred: token provider (sync or async). Re-evaluated per request. */
+  getAccessToken?: () => string | Promise<string>;
+  /** @deprecated Use `getAccessToken` instead. Static token kept for v0.1.x compat. */
+  accessToken?: string;
   timeoutMs?: number;
   baseURL?: string;
   rateLimit?: RateLimitOptions & {
-    /** Initial bucket snapshot (e.g. restored from disk). */
     initialSnapshot?: BucketSnapshot;
-    /** Called after each request to persist updated snapshot. */
     onSnapshot?: (snap: BucketSnapshot) => void;
-    /** Disable preflight throttling (for testing). */
     disabled?: boolean;
   };
   retry?: RetryOptions & {
     disabled?: boolean;
-    /** Called when a retry is scheduled. */
     onRetry?: (info: { attempt: number; delayMs: number; reason: string; status?: number }) => void;
   };
 }
@@ -42,6 +42,14 @@ export interface HaravanResponse<T> {
   rateLimit: RateLimitInfo;
 }
 
+/** Per-request opts — caller asserts whether retry-on-network is safe. */
+export interface RequestOptions {
+  params?: Record<string, unknown>;
+  data?: unknown;
+  /** True for GET/DELETE/HEAD or caller-confirmed safe POST. Default false. */
+  idempotent?: boolean;
+}
+
 export class HaravanError extends Error {
   constructor(
     message: string,
@@ -53,6 +61,17 @@ export class HaravanError extends Error {
     this.name = 'HaravanError';
   }
 
+  /** True if status === 401 (token expired or missing). */
+  get isTokenExpired(): boolean {
+    return this.status === 401;
+  }
+
+  /** True if status === 403 (token valid but lacks scope). */
+  get isForbidden(): boolean {
+    return this.status === 403;
+  }
+
+  /** @deprecated Use isTokenExpired (401) or isForbidden (403) — they have different remediation. */
   get isAuthError(): boolean {
     return this.status === 401 || this.status === 403;
   }
@@ -70,8 +89,8 @@ export class HaravanError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = 'https://apis.haravan.com';
 const DEFAULT_TIMEOUT_MS = 30_000;
+let setAccessTokenWarned = false;
 
 function parseRateLimit(headers: Record<string, unknown>): RateLimitInfo {
   const limitHeader = String(headers['x-haravan-api-call-limit'] ?? '');
@@ -91,30 +110,42 @@ function parseRateLimit(headers: Record<string, unknown>): RateLimitInfo {
   };
 }
 
-function buildBaseUrlFromShop(shopDomain: string, override?: string): string {
+function buildBaseUrl(shopDomain: string, override?: string): string {
   if (override) return override.replace(/\/$/, '');
-  if (shopDomain.startsWith('http://') || shopDomain.startsWith('https://')) {
-    return shopDomain.replace(/\/$/, '');
-  }
-  return DEFAULT_BASE_URL;
+  // C1: validate via allowlist — reject evil hosts
+  return validateShopDomain(shopDomain).baseUrl;
 }
 
 export class HaravanClient {
   readonly shopDomain: string;
   readonly baseURL: string;
-  private accessToken: string;
+  private readonly tokenProvider: () => string | Promise<string>;
+  private legacyToken?: string;
   private readonly axios: AxiosInstance;
   private bucket: BucketSnapshot;
   private readonly rateLimitOpts: NonNullable<HaravanClientOptions['rateLimit']>;
   private readonly retryOpts: NonNullable<HaravanClientOptions['retry']>;
 
   constructor(options: HaravanClientOptions) {
+    if (options.getAccessToken && options.accessToken) {
+      throw new Error('HaravanClient: cannot provide both getAccessToken and accessToken — choose one');
+    }
+    if (!options.getAccessToken && !options.accessToken) {
+      throw new Error('HaravanClient: must provide either getAccessToken or accessToken');
+    }
+
     this.shopDomain = options.shopDomain;
-    this.accessToken = options.accessToken;
-    this.baseURL = buildBaseUrlFromShop(options.shopDomain, options.baseURL);
+    this.baseURL = buildBaseUrl(options.shopDomain, options.baseURL);
     this.rateLimitOpts = options.rateLimit ?? {};
     this.retryOpts = options.retry ?? {};
     this.bucket = options.rateLimit?.initialSnapshot ?? makeInitialSnapshot(this.rateLimitOpts);
+
+    if (options.getAccessToken) {
+      this.tokenProvider = options.getAccessToken;
+    } else {
+      this.legacyToken = options.accessToken;
+      this.tokenProvider = () => this.legacyToken ?? '';
+    }
 
     this.axios = axios.create({
       baseURL: this.baseURL,
@@ -122,15 +153,28 @@ export class HaravanClient {
       headers: { 'Content-Type': 'application/json' },
     });
 
-    this.axios.interceptors.request.use((config) => {
+    this.axios.interceptors.request.use(async (config) => {
+      const token = await this.tokenProvider();
       config.headers = config.headers ?? {};
-      (config.headers as Record<string, string>)['Authorization'] = `Bearer ${this.accessToken}`;
+      (config.headers as Record<string, string>)['Authorization'] = `Bearer ${token}`;
       return config;
     });
   }
 
+  /**
+   * @deprecated Pass `getAccessToken` provider to ctor instead. Kept for v0.1.x compat.
+   * Mutating tokens at runtime is racy under concurrency.
+   */
   setAccessToken(token: string): void {
-    this.accessToken = token;
+    if (!setAccessTokenWarned) {
+      setAccessTokenWarned = true;
+      // eslint-disable-next-line no-console
+      console.warn('[haravan-api-client] setAccessToken() is deprecated — use getAccessToken provider in ctor');
+    }
+    if (this.legacyToken === undefined) {
+      throw new Error('setAccessToken() not allowed when ctor used getAccessToken provider — mutate the provider source instead');
+    }
+    this.legacyToken = token;
   }
 
   /** Expose current bucket snapshot (for persistence + doctor). */
@@ -141,7 +185,7 @@ export class HaravanClient {
   async request<T = unknown>(
     method: string,
     path: string,
-    options: { params?: Record<string, unknown>; data?: unknown } = {},
+    options: RequestOptions = {},
   ): Promise<HaravanResponse<T>> {
     const cfg: AxiosRequestConfig = {
       method: method.toUpperCase() as AxiosRequestConfig['method'],
@@ -154,7 +198,6 @@ export class HaravanClient {
 
     let attempt = 0;
     while (true) {
-      // Pre-flight rate-limit throttle
       if (!this.rateLimitOpts.disabled) {
         const sleepMs = preflightSleepMs(this.bucket, this.rateLimitOpts);
         if (sleepMs > 0) await sleep(sleepMs);
@@ -164,7 +207,10 @@ export class HaravanClient {
         const response: AxiosResponse<T> = await this.axios.request<T>(cfg);
         const headers = response.headers as Record<string, unknown>;
         const headerValue = String(headers['x-haravan-api-call-limit'] ?? '');
-        this.bucket = applyServerHeader(this.bucket, headerValue);
+        // H1 bucket race: preserve max(used) — single-threaded JS so atomicity not needed,
+        // but concurrent in-flight requests must not overwrite a higher reading with stale.
+        const updated = applyServerHeader(this.bucket, headerValue);
+        this.bucket = mergeBucketMonotonic(this.bucket, updated);
         if (this.rateLimitOpts.onSnapshot) this.rateLimitOpts.onSnapshot(this.bucket);
 
         return {
@@ -175,11 +221,11 @@ export class HaravanClient {
       } catch (err: unknown) {
         const e = err as { response?: AxiosResponse; message?: string; code?: string };
 
-        // Update bucket from error response too
         if (e.response) {
           const headers = e.response.headers as Record<string, unknown>;
           const headerValue = String(headers['x-haravan-api-call-limit'] ?? '');
-          this.bucket = applyServerHeader(this.bucket, headerValue);
+          const updated = applyServerHeader(this.bucket, headerValue);
+          this.bucket = mergeBucketMonotonic(this.bucket, updated);
           if (this.rateLimitOpts.onSnapshot) this.rateLimitOpts.onSnapshot(this.bucket);
         }
 
@@ -190,11 +236,14 @@ export class HaravanClient {
           : undefined;
 
         if (!this.retryOpts.disabled) {
-          const decision = decideRetry(attempt, {
+          const ctx: Parameters<typeof decideRetry>[1] = {
+            method: cfg.method as string,
+            ...(options.idempotent !== undefined ? { idempotent: options.idempotent } : {}),
             ...(status !== undefined ? { status } : {}),
             ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
             ...(e.code !== undefined ? { networkErrorCode: e.code } : {}),
-          }, this.retryOpts);
+          };
+          const decision = decideRetry(attempt, ctx, this.retryOpts);
           if (decision.shouldRetry) {
             if (this.retryOpts.onRetry) {
               this.retryOpts.onRetry({
@@ -223,19 +272,38 @@ export class HaravanClient {
     }
   }
 
+  /** GET — idempotent by default. */
   get<T = unknown>(path: string, params?: Record<string, unknown>): Promise<HaravanResponse<T>> {
-    return this.request<T>('GET', path, params ? { params } : {});
+    return this.request<T>('GET', path, { idempotent: true, ...(params ? { params } : {}) });
   }
 
-  post<T = unknown>(path: string, data?: unknown): Promise<HaravanResponse<T>> {
-    return this.request<T>('POST', path, data !== undefined ? { data } : {});
+  /** POST — NOT idempotent by default (mutations). */
+  post<T = unknown>(path: string, data?: unknown, opts: { idempotent?: boolean } = {}): Promise<HaravanResponse<T>> {
+    return this.request<T>('POST', path, {
+      ...(data !== undefined ? { data } : {}),
+      idempotent: opts.idempotent ?? false,
+    });
   }
 
-  put<T = unknown>(path: string, data?: unknown): Promise<HaravanResponse<T>> {
-    return this.request<T>('PUT', path, data !== undefined ? { data } : {});
+  /** PUT — NOT idempotent by default; pass {idempotent: true} for safe updates. */
+  put<T = unknown>(path: string, data?: unknown, opts: { idempotent?: boolean } = {}): Promise<HaravanResponse<T>> {
+    return this.request<T>('PUT', path, {
+      ...(data !== undefined ? { data } : {}),
+      idempotent: opts.idempotent ?? false,
+    });
   }
 
+  /** DELETE — idempotent by default (delete-of-already-deleted = same end state). */
   delete<T = unknown>(path: string): Promise<HaravanResponse<T>> {
-    return this.request<T>('DELETE', path);
+    return this.request<T>('DELETE', path, { idempotent: true });
   }
+}
+
+function mergeBucketMonotonic(prev: BucketSnapshot, next: BucketSnapshot): BucketSnapshot {
+  return {
+    used: Math.max(prev.used, next.used),
+    max: next.max,
+    leakRatePerSec: next.leakRatePerSec,
+    lastUpdatedMs: Math.max(prev.lastUpdatedMs, next.lastUpdatedMs),
+  };
 }

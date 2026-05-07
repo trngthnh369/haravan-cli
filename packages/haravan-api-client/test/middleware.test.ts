@@ -87,10 +87,7 @@ describe('retry', () => {
     expect(decideRetry(0, { networkErrorCode: 'EACCES' }).shouldRetry).toBe(false);
   });
 
-  it('Stops retrying after maxRetries', () => {
-    expect(decideRetry(3, { status: 503 }, { maxRetries: 3 }).shouldRetry).toBe(false);
-    expect(decideRetry(2, { status: 503 }, { maxRetries: 3 }).shouldRetry).toBe(true);
-  });
+  // Removed legacy "Stops retrying after maxRetries" — superseded by H4 explicit assertions above.
 });
 
 describe('paginate', () => {

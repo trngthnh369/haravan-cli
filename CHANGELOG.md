@@ -5,6 +5,75 @@ Tất cả thay đổi đáng chú ý của project sẽ được ghi nhận tro
 Format theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 project tuân thủ [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-05-07 — Security & Correctness Patch
+
+> **⚠️ Security advisory**: v0.1.0 has C1 (token exfiltration via unvalidated shop URL) + C2 (OAuth callback bound to 0.0.0.0) + C6 (HTML injection in OAuth error response). **All v0.1.0 users should upgrade to ≥0.1.1.**
+
+### BREAKING CHANGES (SDK)
+
+- `HaravanClient` ctor now accepts `getAccessToken: () => string | Promise<string>` provider (preferred). Legacy `accessToken: string` still works with deprecation warning — will be removed in v0.2.0. Both throws if both provided. **Migration**: change `new HaravanClient({ accessToken: 'xxx' })` → `new HaravanClient({ getAccessToken: () => 'xxx' })`.
+- `RetryOptions.maxRetries` renamed to `maxAttempts`. Semantic clarified: `maxAttempts: 3` = 3 total attempts (1 initial + 2 retries), NOT 4. Old `maxRetries` aliased for v0.1.x compat.
+- `HaravanError.isAuthError` deprecated — use `isTokenExpired` (401) or `isForbidden` (403). They have different remediation: 401 triggers refresh, 403 does not.
+
+### Security fixes
+
+- **C1**: `HaravanClient` now validates `shopDomain` via allowlist (`*.myharavan.com` + `apis.haravan.com`). Rejects http://, javascript:, file:, data:, custom ports, userinfo. Prevents Bearer token exfiltration to attacker-controlled hosts.
+- **C2**: OAuth callback server now binds `127.0.0.1` only (not 0.0.0.0). Eliminates LAN exposure during 5min auth window.
+- **C6**: OAuth callback error responses use `Content-Type: text/plain; charset=utf-8` + `X-Content-Type-Options: nosniff` + HTML-escape on user-supplied error parameters. Prevents reflected HTML injection.
+- **H6**: OAuth flow now uses **PKCE** (S256). Auth URL includes `code_challenge` + `code_challenge_method=S256`, token exchange includes `code_verifier`. Falls back to plain auth code flow if Haravan rejects PKCE (heuristic + `HARAVAN_DISABLE_PKCE=1` opt-out env).
+- **H7**: OAuth `nonce` now uses `crypto.randomBytes(16)` (was predictable `String(Date.now())`).
+- **H3**: New `--access-token-file <path>` and `--access-token-stdin` flags — token NOT exposed in process list. Original `--access-token` flag still works with `W_TOKEN_VIA_FLAG` warning.
+
+### Correctness fixes
+
+- **C3**: RFM `quintileScores` was **O(n²)** (`sorted.filter(x => x < v).length` per item). For 50k customers = 2.5B operations, blocked event loop minutes. Now O(n log n) via sort + binary-search rank lookup with cached score map. **Benchmark**: 50k customers <2s.
+- **C4**: Split 401 vs 403 conflation. `runWithClient` now refreshes ONLY on 401 (token expired), NOT on 403 (forbidden — token valid, lacks scope).
+- **C5**: Network error retry (ECONNRESET/EPIPE/ETIMEDOUT) now method-aware. Only retries when method ∈ {GET, DELETE, HEAD} OR caller asserts `idempotent: true`. Prevents POST mutations (cancel order, etc.) from double-executing on transient network errors.
+- **H1**: Concurrent refresh storm fix — module-level mutex `Map<profile, Promise<string>>` coalesces 10 simultaneous 401s into 1 actual refresh request. Bucket race fix — `applyServerHeader` mutation now preserves `max(used)` instead of last-write-wins.
+- **H2**: Pagination truncation now emits dedicated `event: 'truncated'` progress event with `reason: 'max_records' | 'max_pages'`. Consumers can detect and mark output `_meta.truncated: true`.
+- **H4**: `DEFAULT_MAX_RETRIES = 3` renamed `DEFAULT_MAX_ATTEMPTS = 3`. Logic: total calls = `attempt + 1 < maxAttempts`. Old behavior: `maxRetries: 3` → 4 calls. New: `maxAttempts: 3` → 3 calls.
+- **H5**: Refresh errors no longer swallowed silent. `runWithClient` emits structured `W_REFRESH_FAILED` warn with reason on stderr (no token leak — only profile name + status code + OAuth error code).
+- **H8**: `--range today/yesterday` now timezone-aware. New `--tz <iana>` flag (default: system timezone). Computes local-tz midnight then converts to UTC. Vietnam users (UTC+7) finally get correct daily boundaries instead of wrong UTC midnight.
+- **H10**: Config write now wraps `proper-lockfile` (5s stale, 5 retries). Solves multi-process race when `auth login` runs in 2 terminals simultaneously.
+
+### Backward compat
+
+- Existing `~/.config/haravan-cli/config.yml` + keyring entries continue working unchanged.
+- All CLI flags from v0.1.0 still accepted.
+- `RetryOptions.maxRetries` aliased to `maxAttempts`.
+- `HaravanClient({ accessToken: 'xxx' })` constructor still works with `setAccessTokenWarned` console.warn once.
+
+### Tests
+
+- 123 tests pass (76 api-client + 47 cli) — up from 82 in v0.1.0.
+- New test files: `url.test.ts` (C1), `quintile.test.ts` (C3), `tz-range.test.ts` (H8), `refresh-mutex.test.ts` (H1).
+- Concurrency tests added: `refresh-mutex.test.ts` (10 concurrent → 1 refresh), `client.test.ts` (method-aware retry on POST vs GET).
+
+### Migration guide for SDK consumers
+
+```typescript
+// v0.1.0
+const client = new HaravanClient({
+  shopDomain: 'shop.myharavan.com',
+  accessToken: token,
+});
+
+// v0.1.1 (preferred)
+const client = new HaravanClient({
+  shopDomain: 'shop.myharavan.com',
+  getAccessToken: () => token,  // or async () => await keyring.get('token')
+});
+
+// 401 handling
+try { ... } catch (err) {
+  if (err.isTokenExpired) {  // was: err.isAuthError
+    await refresh();
+  } else if (err.isForbidden) {
+    // request more scopes — re-auth won't help
+  }
+}
+```
+
 ## [0.1.0] - 2026-05-06
 
 ### Added

@@ -8,9 +8,9 @@ describe('haravan-cli smoke', () => {
     expect(program.name()).toBe('haravan');
   });
 
-  it('reports version 0.1.0', () => {
+  it('reports version 0.1.1', () => {
     const program = buildProgram();
-    expect(program.version()).toBe('0.1.0');
+    expect(program.version()).toBe('0.1.1');
   });
 
   it('exit codes have correct semantic values', () => {

@@ -1,9 +1,10 @@
 export interface PaginationProgressEvent {
-  event: 'progress';
+  event: 'progress' | 'truncated';
   page: number;
   items: number;
   total_so_far: number;
   truncated?: boolean;
+  reason?: 'max_records' | 'max_pages' | 'end_of_data';
 }
 
 export interface PaginateOptions {
@@ -81,7 +82,20 @@ export async function* paginateItems<T>(
       });
     }
 
-    if (truncated) break;
+    if (truncated) {
+      // H2: emit dedicated truncation signal so consumers can mark output _meta.truncated
+      if (opts.onProgress) {
+        opts.onProgress({
+          event: 'truncated',
+          page: pagesFetched,
+          items: yieldedThisPage,
+          total_so_far: totalFetched,
+          truncated: true,
+          reason: 'max_records',
+        });
+      }
+      break;
+    }
     if (items.length === 0 || items.length < limit) break;
 
     if (mode === 'since_id') {
@@ -95,6 +109,16 @@ export async function* paginateItems<T>(
 
   if (pagesFetched >= maxPages && !truncated) {
     truncated = true;
+    if (opts.onProgress) {
+      opts.onProgress({
+        event: 'truncated',
+        page: pagesFetched,
+        items: 0,
+        total_so_far: totalFetched,
+        truncated: true,
+        reason: 'max_pages',
+      });
+    }
   }
 
   return { totalFetched, pagesFetched, truncated };

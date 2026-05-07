@@ -1,6 +1,6 @@
 {
   "name": "@trngthnh369/haravan-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Agent-only CLI for Haravan e-commerce — JSON/NDJSON output, semantic exit codes, schema introspection. Inspired by gh and stripe.",
   "keywords": [
     "haravan",
@@ -45,7 +45,7 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@trngthnh369/haravan-api-client": "^0.1.0",
+    "@trngthnh369/haravan-api-client": "^0.1.1",
     "axios": "^1.7.9",
     "commander": "^12.1.0",
     "handlebars": "^4.7.8",

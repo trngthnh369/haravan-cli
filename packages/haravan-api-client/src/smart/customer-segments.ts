@@ -1,4 +1,5 @@
 import { toNumber } from './helpers.js';
+import { quintileScores } from '../util/quintile.js';
 
 export type RfmSegment =
   | 'Champions'
@@ -53,21 +54,7 @@ const ACTION_SUGGESTIONS: Record<RfmSegment, string> = {
   Others: 'Analyse individually; no clear pattern.',
 };
 
-function quintileScores(values: number[], ascending = true): Map<number, number> {
-  const sorted = [...values].sort((a, b) => a - b);
-  const n = sorted.length;
-  const scores = new Map<number, number>();
-  if (n === 0) return scores;
-  for (const v of values) {
-    const rank = sorted.filter((x) => x < v).length;
-    let q = Math.floor((rank / n) * 5) + 1;
-    if (q > 5) q = 5;
-    const final = ascending ? q : 6 - q;
-    const existing = scores.get(v);
-    if (existing === undefined || final > existing) scores.set(v, final);
-  }
-  return scores;
-}
+// quintileScores moved to ../util/quintile.ts (O(n log n) — fixes C3)
 
 function classifySegment(r: number, f: number, m: number): RfmSegment {
   if (r >= 4 && f >= 4 && m >= 4) return 'Champions';

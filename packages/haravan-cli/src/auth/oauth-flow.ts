@@ -2,11 +2,14 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import axios from 'axios';
 import { emitWarn } from '../lib/error-envelope.js';
+import { htmlEscape } from '../lib/html-escape.js';
+import { generatePkce } from './pkce.js';
 
 const HARAVAN_AUTH_URL = 'https://accounts.haravan.com/connect/authorize';
 const HARAVAN_TOKEN_URL = 'https://accounts.haravan.com/connect/token';
 const DEFAULT_SCOPES = ['com.read_orders', 'com.read_products', 'com.read_customers', 'com.read_shop'];
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
+const LOOPBACK_HOST = '127.0.0.1';
 
 export interface OAuthLoginConfig {
   appId: string;
@@ -14,8 +17,9 @@ export interface OAuthLoginConfig {
   scope?: string[];
   port?: number;
   timeoutMs?: number;
-  /** If false, do NOT print auth URL to stderr — caller will handle. */
   printUrlToStderr?: boolean;
+  /** Disable PKCE (also via env HARAVAN_DISABLE_PKCE=1). */
+  disablePkce?: boolean;
 }
 
 export interface OAuthTokenResult {
@@ -33,26 +37,63 @@ export class OAuthError extends Error {
   }
 }
 
+/** Build authorization URL — exposed for testability without spinning the server. */
+export function buildAuthUrl(config: {
+  appId: string;
+  scope?: string[];
+  redirectUri: string;
+  state: string;
+  nonce: string;
+  pkceChallenge?: string;
+}): URL {
+  const scope = (config.scope ?? DEFAULT_SCOPES).join(' ');
+  const url = new URL(HARAVAN_AUTH_URL);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('client_id', config.appId);
+  url.searchParams.set('scope', scope);
+  url.searchParams.set('redirect_uri', config.redirectUri);
+  url.searchParams.set('state', config.state);
+  url.searchParams.set('nonce', config.nonce);
+  if (config.pkceChallenge) {
+    url.searchParams.set('code_challenge', config.pkceChallenge);
+    url.searchParams.set('code_challenge_method', 'S256');
+  }
+  return url;
+}
+
+function writeTextPlain(res: http.ServerResponse, statusCode: number, body: string): void {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.end(body);
+}
+
 /**
- * Perform OAuth 2.0 authorization-code flow with Haravan.
- * Spawns local HTTP server on port (default 3000) to receive callback,
- * prints authorization URL to stderr — user opens in browser manually
- * (agent-first: no `open` dep, no auto-launch browser).
+ * OAuth 2.0 authorization-code flow with Haravan + PKCE.
+ * - C2: binds 127.0.0.1 only (no LAN exposure during 5min auth window)
+ * - C6: text/plain + HTML-escape on error params (no injection)
+ * - H6: PKCE S256 with fallback if Haravan rejects
+ * - H7: cryptographically random nonce (replaces predictable Date.now())
  */
 export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuthTokenResult> {
   const port = config.port ?? 3000;
   const redirectUri = `http://localhost:${port}/callback`;
-  const scope = (config.scope ?? DEFAULT_SCOPES).join(' ');
   const state = crypto.randomBytes(32).toString('hex');
+  const nonce = crypto.randomBytes(16).toString('hex');  // H7
   const printUrl = config.printUrlToStderr !== false;
 
-  const authUrl = new URL(HARAVAN_AUTH_URL);
-  authUrl.searchParams.set('response_type', 'code');
-  authUrl.searchParams.set('client_id', config.appId);
-  authUrl.searchParams.set('scope', scope);
-  authUrl.searchParams.set('redirect_uri', redirectUri);
-  authUrl.searchParams.set('state', state);
-  authUrl.searchParams.set('nonce', String(Date.now()));
+  // H6: PKCE pair (S256). Skipped if env var or option disables.
+  const pkceDisabled = config.disablePkce === true || process.env['HARAVAN_DISABLE_PKCE'] === '1';
+  const pkce = pkceDisabled ? null : generatePkce();
+
+  const authUrl = buildAuthUrl({
+    appId: config.appId,
+    ...(config.scope ? { scope: config.scope } : {}),
+    redirectUri,
+    state,
+    nonce,
+    ...(pkce ? { pkceChallenge: pkce.challenge } : {}),
+  });
 
   return new Promise<OAuthTokenResult>((resolve, reject) => {
     let server: http.Server | undefined;
@@ -76,8 +117,7 @@ export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuth
       try {
         const url = new URL(req.url ?? '/', `http://localhost:${port}`);
         if (url.pathname !== '/callback') {
-          res.statusCode = 404;
-          res.end('Not Found');
+          writeTextPlain(res, 404, 'Not Found');
           return;
         }
         const code = url.searchParams.get('code');
@@ -85,8 +125,8 @@ export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuth
         const errorParam = url.searchParams.get('error');
 
         if (errorParam) {
-          res.statusCode = 400;
-          res.end(`Authorization denied: ${errorParam}`);
+          // C6: text/plain + escape
+          writeTextPlain(res, 400, `Authorization denied: ${htmlEscape(errorParam)}`);
           if (!resolved) {
             resolved = true;
             clearTimeout(timer);
@@ -96,8 +136,7 @@ export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuth
           return;
         }
         if (returnedState !== state) {
-          res.statusCode = 403;
-          res.end('Invalid state — possible CSRF attack.');
+          writeTextPlain(res, 403, 'Invalid state - possible CSRF attack.');
           if (!resolved) {
             resolved = true;
             clearTimeout(timer);
@@ -107,8 +146,7 @@ export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuth
           return;
         }
         if (!code) {
-          res.statusCode = 400;
-          res.end('Missing authorization code.');
+          writeTextPlain(res, 400, 'Missing authorization code.');
           if (!resolved) {
             resolved = true;
             clearTimeout(timer);
@@ -123,11 +161,14 @@ export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuth
           appSecret: config.appSecret,
           code,
           redirectUri,
+          ...(pkce ? { codeVerifier: pkce.verifier } : {}),
         });
 
+        // Static HTML success page is safe (no user input echoed)
         res.statusCode = 200;
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.end('<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px;text-align:center;"><h1>Haravan-CLI — Login Successful!</h1><p>You can close this window and return to your terminal.</p></body></html>');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.end('<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px;text-align:center;"><h1>Haravan-CLI - Login Successful!</h1><p>You can close this window and return to your terminal.</p></body></html>');
 
         if (!resolved) {
           resolved = true;
@@ -137,8 +178,7 @@ export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuth
         }
       } catch (err: unknown) {
         const e = err as { message?: string };
-        res.statusCode = 500;
-        res.end('Token exchange failed.');
+        writeTextPlain(res, 500, 'Token exchange failed.');
         if (!resolved) {
           resolved = true;
           clearTimeout(timer);
@@ -157,12 +197,14 @@ export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuth
       }
     });
 
-    server.listen(port, () => {
+    // C2: bind 127.0.0.1 only — no LAN exposure
+    server.listen(port, LOOPBACK_HOST, () => {
       if (printUrl) {
-        emitWarn('I_OAUTH_OPEN_URL', `Open this URL in your browser to authorize:\n${authUrl.toString()}\nListening on ${redirectUri} (timeout 5min)`, {
+        emitWarn('I_OAUTH_OPEN_URL', `Open this URL in your browser to authorize:\n${authUrl.toString()}\nListening on ${redirectUri} (loopback only, timeout 5min)`, {
           auth_url: authUrl.toString(),
           redirect_uri: redirectUri,
           timeout_ms: config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          pkce: pkce ? 'S256' : 'disabled',
         });
       }
     });
@@ -174,34 +216,57 @@ interface ExchangeCodeOptions {
   appSecret: string;
   code: string;
   redirectUri: string;
+  codeVerifier?: string;
 }
 
 async function exchangeCodeForToken(opts: ExchangeCodeOptions): Promise<OAuthTokenResult> {
-  const body = new URLSearchParams({
+  const params: Record<string, string> = {
     grant_type: 'authorization_code',
     code: opts.code,
     redirect_uri: opts.redirectUri,
     client_id: opts.appId,
     client_secret: opts.appSecret,
-  }).toString();
+  };
+  if (opts.codeVerifier) params['code_verifier'] = opts.codeVerifier;
 
-  const res = await axios.post<{
-    access_token: string;
-    refresh_token?: string;
-    expires_in?: number;
-    scope?: string;
-    [key: string]: unknown;
-  }>(HARAVAN_TOKEN_URL, body, {
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    timeout: 30_000,
-  });
-
-  return tokenResponseToResult(res.data);
+  try {
+    const res = await axios.post<{
+      access_token: string;
+      refresh_token?: string;
+      expires_in?: number;
+      scope?: string;
+      [key: string]: unknown;
+    }>(HARAVAN_TOKEN_URL, new URLSearchParams(params).toString(), {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      timeout: 30_000,
+    });
+    return tokenResponseToResult(res.data);
+  } catch (err: unknown) {
+    // H6 fallback: if Haravan rejects PKCE, retry without verifier
+    const e = err as { response?: { status?: number; data?: { error?: string; error_description?: string } } };
+    const bodyStr = JSON.stringify(e.response?.data ?? {});
+    const isPkceError = opts.codeVerifier && e.response?.status === 400 &&
+      /code_(challenge|verifier)|unsupported_(grant_type|response_type)|invalid_grant/i.test(bodyStr);
+    if (isPkceError) {
+      emitWarn('W_PKCE_UNSUPPORTED', 'Haravan rejected PKCE — falling back to plain auth code flow. Set HARAVAN_DISABLE_PKCE=1 to skip PKCE.');
+      const fallbackParams = { ...params };
+      delete fallbackParams['code_verifier'];
+      const res = await axios.post<{
+        access_token: string;
+        refresh_token?: string;
+        expires_in?: number;
+        scope?: string;
+        [key: string]: unknown;
+      }>(HARAVAN_TOKEN_URL, new URLSearchParams(fallbackParams).toString(), {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: 30_000,
+      });
+      return tokenResponseToResult(res.data);
+    }
+    throw err;
+  }
 }
 
-/**
- * Refresh an expired access token using refresh_token grant.
- */
 export async function refreshAccessToken(
   appId: string,
   appSecret: string,

@@ -1,6 +1,6 @@
 {
   "name": "@trngthnh369/haravan-api-client",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeScript client for Haravan REST API — used by @trngthnh369/haravan-cli and standalone integrations.",
   "keywords": [
     "haravan",

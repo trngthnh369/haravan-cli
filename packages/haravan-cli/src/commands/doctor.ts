@@ -5,7 +5,7 @@ import { loadConfig } from '../config/loader.js';
 import { listKeyringAccounts, isKeyringAvailable } from '../auth/keyring.js';
 import { ExitCode } from '../lib/exit-codes.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 
 type CheckStatus = 'ok' | 'warn' | 'fail' | 'pending';
 

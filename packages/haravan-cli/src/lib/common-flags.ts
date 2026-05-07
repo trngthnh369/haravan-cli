@@ -2,7 +2,9 @@ import { Command } from 'commander';
 
 export function withAuthFlags(cmd: Command): Command {
   return cmd
-    .option('-t, --access-token <token>', 'access token (overrides env/keyring/config)')
+    .option('-t, --access-token <token>', 'access token (visible in process list — prefer --access-token-file)')
+    .option('--access-token-file <path>', 'read access token from file first line (mode 0600 recommended)')
+    .option('--access-token-stdin', 'read access token from stdin (pipe via echo $TOK | haravan ...)')
     .option('-s, --shop <domain>', 'shop domain (overrides config)')
     .option('-p, --profile <name>', 'profile name to use (default: current_profile from config)');
 }

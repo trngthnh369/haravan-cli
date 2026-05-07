@@ -3,7 +3,7 @@ import { VERSION, packageName } from '../src/index.js';
 
 describe('haravan-api-client smoke', () => {
   it('exports VERSION', () => {
-    expect(VERSION).toBe('0.1.0');
+    expect(VERSION).toBe('0.1.1');
   });
 
   it('exports packageName()', () => {

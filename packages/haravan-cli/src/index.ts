@@ -12,7 +12,7 @@ import { buildInventoryCommand } from './commands/inventory/index.js';
 import { buildSmartCommand } from './commands/smart/index.js';
 import { buildDoctorCommand } from './commands/doctor.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 
 export function buildProgram(): Command {
   const program = new Command();
