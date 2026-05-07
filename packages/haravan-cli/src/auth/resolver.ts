@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { loadConfig, getProfile } from '../config/loader.js';
 import { getKeyringToken } from './keyring.js';
+import { emitWarn } from '../lib/error-envelope.js';
 
 export interface ResolvedAuth {
   shopDomain: string;
@@ -26,6 +27,24 @@ export class AuthResolutionError extends Error {
 }
 
 function readTokenFromFile(path: string): string {
+  // Perms check on POSIX: warn if mode wider than 0o600 (like SSH keys).
+  // Skip on Windows — POSIX perms don't translate; ACL check is out of scope.
+  if (process.platform !== 'win32') {
+    try {
+      const stat = statSync(path);
+      const perms = stat.mode & 0o777;
+      // Allow 0o400 / 0o600. Warn for anything wider (group/other readable).
+      if ((perms & 0o077) !== 0) {
+        emitWarn(
+          'W_TOKEN_FILE_PERMS',
+          `--access-token-file "${path}" has mode 0${perms.toString(8)} — readable by group/other. Recommend chmod 600.`,
+          { path, mode_octal: perms.toString(8) },
+        );
+      }
+    } catch {
+      // stat failure (e.g. permission denied) — fall through to readFileSync which will surface the real error
+    }
+  }
   const content = readFileSync(path, 'utf-8');
   const firstLine = content.split(/\r?\n/)[0]?.trim() ?? '';
   if (!firstLine) {

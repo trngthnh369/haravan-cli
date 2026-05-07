@@ -77,7 +77,12 @@ function writeTextPlain(res: http.ServerResponse, statusCode: number, body: stri
  */
 export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuthTokenResult> {
   const port = config.port ?? 3000;
-  const redirectUri = `http://localhost:${port}/callback`;
+  // Match server bind address (C2). Avoids IPv6 ::1 resolution mismatch on
+  // some Linux/macOS configs where browser resolves localhost → ::1 first.
+  // BREAKING for OAuth apps: redirect_uri whitelist on Haravan dashboard must
+  // be updated from "http://localhost:3000/callback" to
+  // "http://127.0.0.1:3000/callback" when upgrading from v0.1.0.
+  const redirectUri = `http://${LOOPBACK_HOST}:${port}/callback`;
   const state = crypto.randomBytes(32).toString('hex');
   const nonce = crypto.randomBytes(16).toString('hex');  // H7
   const printUrl = config.printUrlToStderr !== false;
@@ -115,7 +120,7 @@ export async function performOAuthLogin(config: OAuthLoginConfig): Promise<OAuth
 
     server = http.createServer(async (req, res) => {
       try {
-        const url = new URL(req.url ?? '/', `http://localhost:${port}`);
+        const url = new URL(req.url ?? '/', `http://${LOOPBACK_HOST}:${port}`);
         if (url.pathname !== '/callback') {
           writeTextPlain(res, 404, 'Not Found');
           return;

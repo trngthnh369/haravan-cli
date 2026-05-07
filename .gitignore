@@ -13,3 +13,4 @@ Thumbs.db
 .vitest-cache/
 .cache/
 *.tgz
+.tmp-*

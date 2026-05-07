@@ -38,8 +38,21 @@ function resolveRange(opts: RangeOpts): { from: string; to: string } {
   return { from: r.from, to: r.to };
 }
 
-async function fetchAllOrders(client: Parameters<typeof listOrders>[0], from: string, to: string, status: 'open' | 'closed' | 'cancelled' | 'any' = 'any'): Promise<Order[]> {
+interface PaginatedResult<T> {
+  items: T[];
+  truncated: boolean;
+  truncationReason?: 'max_records' | 'max_pages' | 'end_of_data';
+}
+
+async function fetchAllOrders(
+  client: Parameters<typeof listOrders>[0],
+  from: string,
+  to: string,
+  status: 'open' | 'closed' | 'cancelled' | 'any' = 'any',
+): Promise<PaginatedResult<Order>> {
   const collected: Order[] = [];
+  let truncated = false;
+  let truncationReason: 'max_records' | 'max_pages' | undefined;
   for await (const o of paginateItems<Order>(
     async (params) => listOrders(client, params),
     {
@@ -49,11 +62,21 @@ async function fetchAllOrders(client: Parameters<typeof listOrders>[0], from: st
       fields: ORDERS_FIELDS,
       limit: 50,
     },
-    { onProgress: (e) => process.stderr.write(JSON.stringify(e) + '\n') },
+    {
+      onProgress: (e) => {
+        process.stderr.write(JSON.stringify(e) + '\n');
+        if (e.event === 'truncated') {
+          truncated = true;
+          if (e.reason === 'max_records' || e.reason === 'max_pages') {
+            truncationReason = e.reason;
+          }
+        }
+      },
+    },
   )) {
     collected.push(o);
   }
-  return collected;
+  return { items: collected, truncated, ...(truncationReason ? { truncationReason } : {}) };
 }
 
 export function buildSmartCommand(): Command {
@@ -71,19 +94,27 @@ export function buildSmartCommand(): Command {
       try {
         const { from, to } = resolveRange(opts);
         await runWithClient(opts, async (client) => {
-          const orders = await fetchAllOrders(client, from, to);
-          const metrics = computeOrdersSummary(orders);
+          const result = await fetchAllOrders(client, from, to);
+          const metrics = computeOrdersSummary(result.items);
           let comparison;
+          let priorTruncated = false;
           if (opts.compare !== false) {
             const prior = priorPeriodIso(from, to);
-            const priorOrders = await fetchAllOrders(client, prior.from, prior.to);
-            comparison = computePriorComparison(metrics, priorOrders, from, to);
+            const priorResult = await fetchAllOrders(client, prior.from, prior.to);
+            comparison = computePriorComparison(metrics, priorResult.items, from, to);
+            priorTruncated = priorResult.truncated;
           }
           process.stdout.write(JSON.stringify({
             period: { from, to },
             ...metrics,
             ...(comparison ? { comparison } : {}),
-            _meta: { generated_at: nowIso(), orders_fetched: orders.length },
+            _meta: {
+              generated_at: nowIso(),
+              orders_fetched: result.items.length,
+              truncated: result.truncated || priorTruncated,
+              ...(result.truncationReason ? { truncation_reason: result.truncationReason } : {}),
+              ...(priorTruncated ? { prior_period_truncated: true } : {}),
+            },
           }, null, 2) + '\n');
         });
         process.exit(ExitCode.OK);
@@ -104,8 +135,8 @@ export function buildSmartCommand(): Command {
       try {
         const { from, to } = resolveRange(opts);
         await runWithClient(opts, async (client) => {
-          const orders = await fetchAllOrders(client, from, to);
-          const rows = computeTopProducts(orders, {
+          const result = await fetchAllOrders(client, from, to);
+          const rows = computeTopProducts(result.items, {
             topN: opts.top,
             groupBy: opts.groupBy === 'variant' ? 'variant' : 'product',
             excludeCancelled: !opts.includeCancelled,
@@ -115,7 +146,12 @@ export function buildSmartCommand(): Command {
             top_n: opts.top,
             group_by: opts.groupBy,
             rows,
-            _meta: { generated_at: nowIso(), orders_fetched: orders.length },
+            _meta: {
+              generated_at: nowIso(),
+              orders_fetched: result.items.length,
+              truncated: result.truncated,
+              ...(result.truncationReason ? { truncation_reason: result.truncationReason } : {}),
+            },
           }, null, 2) + '\n');
         });
         process.exit(ExitCode.OK);
@@ -131,10 +167,23 @@ export function buildSmartCommand(): Command {
       try {
         await runWithClient(opts, async (client) => {
           const customers: Customer[] = [];
+          let truncated = false;
+          let truncationReason: 'max_records' | 'max_pages' | undefined;
           for await (const c of paginateItems<Customer>(
             async (params) => listCustomers(client, params),
             { fields: CUSTOMERS_FIELDS, limit: 50 },
-            { onProgress: (e) => process.stderr.write(JSON.stringify(e) + '\n'), maxRecords: 50_000 },
+            {
+              onProgress: (e) => {
+                process.stderr.write(JSON.stringify(e) + '\n');
+                if (e.event === 'truncated') {
+                  truncated = true;
+                  if (e.reason === 'max_records' || e.reason === 'max_pages') {
+                    truncationReason = e.reason;
+                  }
+                }
+              },
+              maxRecords: 50_000,
+            },
           )) {
             customers.push(c);
           }
@@ -147,6 +196,10 @@ export function buildSmartCommand(): Command {
             min_orders: opts.minOrders,
             summary,
             ...(opts.includeRecords ? { records } : { records_count: records.length }),
+            _meta: {
+              truncated,
+              ...(truncationReason ? { truncation_reason: truncationReason } : {}),
+            },
           }, null, 2) + '\n');
         });
         process.exit(ExitCode.OK);
