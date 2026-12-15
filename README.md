@@ -218,18 +218,18 @@ Stderr emits NDJSON envelope: `{event, level, code, message, timestamp, ...}`.
 
 ## Multi-shop profiles
 
-Pierre Cardin VN có 2 shops → CLI hỗ trợ ngay:
+Một tài khoản quản lý nhiều shop → mỗi shop một profile:
 
 ```yaml
 # ~/.config/haravan-cli/config.yml (Linux/macOS)
 # %APPDATA%\haravan-cli\config.yml (Windows)
-current_profile: pc-shoes
+current_profile: shop-a
 profiles:
-  pc-shoes:
-    shop_domain: pierrecardinshoes.myharavan.com
+  shop-a:
+    shop_domain: shop-a.myharavan.com
     auth_method: private_app
-  pc-paris:
-    shop_domain: pierrecardinshop.myharavan.com
+  shop-b:
+    shop_domain: shop-b.myharavan.com
     auth_method: private_app
 ```
 
@@ -250,8 +250,8 @@ DEBUG=1 haravan orders list
 haravan orders list --no-retry
 
 # Rotate token
-haravan auth logout --profile pc-shoes
-haravan auth login --token <NEW> --shop pierrecardinshoes.myharavan.com --profile pc-shoes
+haravan auth logout --profile shop-a
+haravan auth login --token <NEW> --shop shop-a.myharavan.com --profile shop-a
 ```
 
 Common errors:
@@ -332,6 +332,6 @@ MIT — xem [LICENSE](LICENSE).
 
 ## Tác giả
 
-Trường Thịnh — `it01@emallvietnam.vn` — [@trngthnh369](https://github.com/trngthnh369)
+Trường Thịnh — [@trngthnh369](https://github.com/trngthnh369)
 
 Cảm ơn [@pluginmd/Haravan-MCP](https://github.com/pluginmd/Haravan-MCP) cho original Smart Tools concept (RFM, DSR, GMROI formulas).

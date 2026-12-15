@@ -19,7 +19,7 @@
     "node": ">=20"
   },
   "license": "MIT",
-  "author": "Trường Thịnh <it01@emallvietnam.vn> (https://github.com/trngthnh369)",
+  "author": "Trường Thịnh <truongthinhnguyen30303@gmail.com> (https://github.com/trngthnh369)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/trngthnh369/haravan-cli.git"
